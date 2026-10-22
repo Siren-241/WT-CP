@@ -1,0 +1,19 @@
+.avatar {
+  border-radius: var(--radius-full);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+  font-weight: var(--font-weight-semibold);
+}
+.avatar--sm  { font-size: var(--text-xs); }
+.avatar--md  { font-size: var(--text-sm); }
+.avatar--lg  { font-size: var(--text-lg); }
+.avatar--primary   { background: var(--color-primary-subtle);   color: var(--color-primary); }
+.avatar--secondary { background: var(--color-secondary-subtle); color: var(--color-secondary); }
+.avatar--warning   { background: var(--color-warning-subtle);   color: var(--color-warning); }
+.avatar--success   { background: var(--color-success-subtle);   color: var(--color-success); }
+.avatar--info      { background: var(--color-info-subtle);      color: var(--color-info); }
+.avatar__img { width: 100%; height: 100%; object-fit: cover; }
+.avatar__initials { user-select: none; }

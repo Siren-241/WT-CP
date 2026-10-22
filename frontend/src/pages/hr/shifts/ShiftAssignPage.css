@@ -1,0 +1,25 @@
+.shift-assign__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-height: 500px;
+  overflow-y: auto;
+}
+.shift-assign__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  cursor: pointer;
+  transition: background var(--transition-fast);
+  border: 1px solid transparent;
+}
+.shift-assign__row:hover { background: var(--color-surface-2); }
+.shift-assign__row--selected {
+  background: var(--color-primary-subtle);
+  border-color: var(--color-primary-glow);
+}
+.shift-assign__checkbox { accent-color: var(--color-primary); width: 16px; height: 16px; }
+.shift-assign__name { font-size: var(--text-sm); font-weight: var(--font-weight-medium); }
+.shift-assign__dept { font-size: var(--text-xs); color: var(--color-text-muted); }

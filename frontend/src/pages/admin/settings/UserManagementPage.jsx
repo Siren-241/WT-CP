@@ -9,6 +9,7 @@ import FormInput from '@components/forms/FormInput';
 import FormSelect from '@components/forms/FormSelect';
 import { ROLES } from '@config/roles';
 import { useNotification } from '@context/NotificationContext';
+import { UserPlus } from 'lucide-react';
 
 const INITIAL_USERS = [
   { id: 'usr-1', name: 'Alex Johnson', email: 'alex.admin@enterprise.internal', role: ROLES.SUPER_ADMIN, status: 'ACTIVE', lastLogin: '2026-10-20 10:14' },
@@ -24,12 +25,19 @@ export default function UserManagementPage() {
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('');
 
-  // Invite modal state
-  const [inviteModalOpen, setInviteModalOpen] = useState(false);
+  // Add HR / Admin Modal state
+  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [newUserData, setNewUserData] = useState({ name: '', email: '', role: ROLES.HR_MANAGER });
+  const [formErrors, setFormErrors] = useState({});
 
-  // Delete/Suspend confirmation
-  const [confirmTarget, setConfirmTarget] = useState(null);
+  // Confirmation dialog targets
+  const [suspendTarget, setSuspendTarget] = useState(null);
+  const [reactivateTarget, setReactivateTarget] = useState(null);
+  const [pendingRoleChange, setPendingRoleChange] = useState(null);
+  const [confirmTarget, setConfirmTarget] = useState(null); // Delete target
+
+  // Prevent repeated submissions
+  const [isProcessing, setIsProcessing] = useState(false);
 
   const filteredUsers = users.filter((u) => {
     const matchesSearch =
@@ -39,46 +47,105 @@ export default function UserManagementPage() {
     return matchesSearch && matchesRole;
   });
 
-  const handleRoleChange = (userId, newRole) => {
-    setUsers((prev) =>
-      prev.map((u) => (u.id === userId ? { ...u, role: newRole } : u))
-    );
-    notify.success('User access role updated successfully');
+  // Handle role selection change from dropdown
+  const handleRoleSelectChange = (user, newRole) => {
+    if (!user || user.role === newRole) return;
+    setPendingRoleChange({ user, newRole });
   };
 
-  const handleToggleStatus = (user) => {
-    const nextStatus = user.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
+  // Confirm role change
+  const handleConfirmRoleChange = () => {
+    if (!pendingRoleChange || isProcessing) return;
+    setIsProcessing(true);
+    const { user, newRole } = pendingRoleChange;
     setUsers((prev) =>
-      prev.map((u) => (u.id === user.id ? { ...u, status: nextStatus } : u))
+      prev.map((u) => (u.id === user.id ? { ...u, role: newRole } : u))
     );
-    notify.info(`User account marked as ${nextStatus.toLowerCase()}`);
+    notify.success('User role updated successfully.');
+    setPendingRoleChange(null);
+    setIsProcessing(false);
+  };
+
+  // Handle suspend confirmation
+  const handleConfirmSuspend = () => {
+    if (!suspendTarget || isProcessing) return;
+    setIsProcessing(true);
+    setUsers((prev) =>
+      prev.map((u) => (u.id === suspendTarget.id ? { ...u, status: 'SUSPENDED' } : u))
+    );
+    notify.success('User account suspended successfully.');
+    setSuspendTarget(null);
+    setIsProcessing(false);
+  };
+
+  // Handle reactivate confirmation
+  const handleConfirmReactivate = () => {
+    if (!reactivateTarget || isProcessing) return;
+    setIsProcessing(true);
+    setUsers((prev) =>
+      prev.map((u) => (u.id === reactivateTarget.id ? { ...u, status: 'ACTIVE' } : u))
+    );
+    notify.success('User account reactivated successfully.');
+    setReactivateTarget(null);
+    setIsProcessing(false);
+  };
+
+  const validateForm = () => {
+    const errors = {};
+    if (!newUserData.name.trim()) {
+      errors.name = 'Full Name is required';
+    }
+    if (!newUserData.email.trim()) {
+      errors.email = 'Work Email is required';
+    } else {
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      if (!emailRegex.test(newUserData.email.trim())) {
+        errors.email = 'Please enter a valid email address';
+      }
+    }
+    if (!newUserData.role) {
+      errors.role = 'Role is required';
+    }
+    return errors;
   };
 
   const handleCreateUser = (e) => {
     e.preventDefault();
-    if (!newUserData.name || !newUserData.email) {
-      notify.error('Please fill in all required user fields');
+    const errors = validateForm();
+    if (Object.keys(errors).length > 0) {
+      setFormErrors(errors);
+      notify.error('Please fix the form errors before submitting');
       return;
     }
+
     const created = {
       id: `usr-${Date.now()}`,
-      name: newUserData.name,
-      email: newUserData.email,
+      name: newUserData.name.trim(),
+      email: newUserData.email.trim(),
       role: newUserData.role,
       status: 'ACTIVE',
       lastLogin: 'Never',
     };
     setUsers((prev) => [created, ...prev]);
-    setInviteModalOpen(false);
+    setIsAddModalOpen(false);
     setNewUserData({ name: '', email: '', role: ROLES.HR_MANAGER });
-    notify.success(`Invitation successfully sent to ${created.email}`);
+    setFormErrors({});
+    notify.success('User added successfully.');
+  };
+
+  const handleCloseModal = () => {
+    setIsAddModalOpen(false);
+    setNewUserData({ name: '', email: '', role: ROLES.HR_MANAGER });
+    setFormErrors({});
   };
 
   const handleDeleteUser = () => {
-    if (!confirmTarget) return;
+    if (!confirmTarget || isProcessing) return;
+    setIsProcessing(true);
     setUsers((prev) => prev.filter((u) => u.id !== confirmTarget.id));
     setConfirmTarget(null);
     notify.success('User account removed permanently');
+    setIsProcessing(false);
   };
 
   const columns = [
@@ -102,7 +169,9 @@ export default function UserManagementPage() {
         <select
           className="form-input form-select"
           value={role}
-          onChange={(e) => handleRoleChange(row.id, e.target.value)}
+          onChange={(e) => handleRoleSelectChange(row, e.target.value)}
+          disabled={isProcessing}
+          aria-label={`Assigned role for ${row.name}`}
           style={{ padding: '4px 8px', fontSize: 'var(--text-xs)', width: 'auto' }}
         >
           <option value={ROLES.HR_MANAGER}>HR_MANAGER</option>
@@ -133,17 +202,30 @@ export default function UserManagementPage() {
       label: 'Actions',
       render: (_, row) => (
         <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
-          <button
-            className="btn btn--ghost btn--sm"
-            onClick={() => handleToggleStatus(row)}
-            title={row.status === 'ACTIVE' ? 'Suspend Account' : 'Reactivate Account'}
-          >
-            {row.status === 'ACTIVE' ? '⏸ Suspend' : '▶ Reactivate'}
-          </button>
+          {row.status === 'ACTIVE' ? (
+            <button
+              className="btn btn--ghost btn--sm"
+              onClick={() => setSuspendTarget(row)}
+              title="Suspend Account"
+              disabled={isProcessing}
+            >
+              ⏸ Suspend
+            </button>
+          ) : (
+            <button
+              className="btn btn--ghost btn--sm"
+              onClick={() => setReactivateTarget(row)}
+              title="Reactivate Account"
+              disabled={isProcessing}
+            >
+              ▶ Reactivate
+            </button>
+          )}
           <button
             className="btn btn--danger btn--sm"
             onClick={() => setConfirmTarget(row)}
             title="Delete Account"
+            disabled={isProcessing}
           >
             🗑
           </button>
@@ -159,8 +241,13 @@ export default function UserManagementPage() {
           <h1 className="page-title">User & Role Management</h1>
           <p className="page-subtitle">Manage administrative privileges and authenticated portal accounts</p>
         </div>
-        <button className="btn btn--primary" onClick={() => setInviteModalOpen(true)}>
-          + Invite User
+        <button
+          id="add-hr-admin-btn"
+          className="btn btn--primary"
+          onClick={() => setIsAddModalOpen(true)}
+        >
+          <UserPlus size={16} />
+          <span>+ Add HR / Admin</span>
         </button>
       </div>
 
@@ -193,52 +280,189 @@ export default function UserManagementPage() {
         />
       </Card>
 
-      {/* Invite Modal */}
+      {/* Add HR / Admin Modal */}
       <Modal
-        isOpen={inviteModalOpen}
-        onClose={() => setInviteModalOpen(false)}
-        title="Invite New System User"
+        isOpen={isAddModalOpen}
+        onClose={handleCloseModal}
+        title="Add HR / Admin"
+        size="md"
       >
-        <form onSubmit={handleCreateUser} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+        <form onSubmit={handleCreateUser} noValidate style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
           <FormInput
             id="newUserName"
             name="name"
             label="Full Name"
             placeholder="e.g. Jane Doe"
             value={newUserData.name}
-            onChange={(e) => setNewUserData((p) => ({ ...p, name: e.target.value }))}
+            error={formErrors.name}
+            onChange={(e) => {
+              setNewUserData((p) => ({ ...p, name: e.target.value }));
+              if (formErrors.name) setFormErrors((p) => ({ ...p, name: null }));
+            }}
             required
           />
           <FormInput
             id="newUserEmail"
             name="email"
-            label="Corporate Email"
+            label="Work Email"
             type="email"
-            placeholder="jane@enterprise.internal"
+            placeholder="e.g. jane@enterprise.internal"
             value={newUserData.email}
-            onChange={(e) => setNewUserData((p) => ({ ...p, email: e.target.value }))}
+            error={formErrors.email}
+            onChange={(e) => {
+              setNewUserData((p) => ({ ...p, email: e.target.value }));
+              if (formErrors.email) setFormErrors((p) => ({ ...p, email: null }));
+            }}
             required
           />
           <FormSelect
             id="newUserRole"
             name="role"
-            label="Portal Role"
+            label="Role"
             value={newUserData.role}
-            onChange={(e) => setNewUserData((p) => ({ ...p, role: e.target.value }))}
-          >
-            <option value={ROLES.HR_MANAGER}>HR_MANAGER (Employees, Shifts, Departments)</option>
-            <option value={ROLES.SUPER_ADMIN}>SUPER_ADMIN (Full Platform Access)</option>
-          </FormSelect>
+            error={formErrors.role}
+            onChange={(e) => {
+              setNewUserData((p) => ({ ...p, role: e.target.value }));
+              if (formErrors.role) setFormErrors((p) => ({ ...p, role: null }));
+            }}
+            options={[
+              { value: ROLES.HR_MANAGER, label: 'HR Manager' },
+              { value: ROLES.SUPER_ADMIN, label: 'Super Admin' },
+            ]}
+            required
+          />
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-2)', marginTop: 'var(--space-3)' }}>
-            <button type="button" className="btn btn--secondary" onClick={() => setInviteModalOpen(false)}>
+            <button type="button" className="btn btn--secondary" onClick={handleCloseModal}>
               Cancel
             </button>
             <button type="submit" className="btn btn--primary">
-              Send Invitation
+              Add User
             </button>
           </div>
         </form>
       </Modal>
+
+      {/* Suspend Confirmation Dialog */}
+      <ConfirmDialog
+        isOpen={Boolean(suspendTarget)}
+        title="Suspend User Account?"
+        message="Are you sure you want to suspend this user account? The user may lose access to the HR Portal until the account is reactivated. Please confirm that you want to proceed."
+        confirmLabel="Suspend User"
+        cancelLabel="Cancel"
+        variant="danger"
+        isLoading={isProcessing}
+        onConfirm={handleConfirmSuspend}
+        onClose={() => !isProcessing && setSuspendTarget(null)}
+      >
+        {suspendTarget && (
+          <div className="confirm-dialog__user-meta">
+            <div className="confirm-dialog__user-meta-row">
+              <span className="confirm-dialog__user-meta-label">User:</span>
+              <span className="confirm-dialog__user-meta-val">{suspendTarget.name}</span>
+            </div>
+            <div className="confirm-dialog__user-meta-row">
+              <span className="confirm-dialog__user-meta-label">Email:</span>
+              <span className="confirm-dialog__user-meta-val">{suspendTarget.email}</span>
+            </div>
+            <div className="confirm-dialog__user-meta-row">
+              <span className="confirm-dialog__user-meta-label">Assigned Role:</span>
+              <span className="confirm-dialog__user-meta-val">{suspendTarget.role}</span>
+            </div>
+          </div>
+        )}
+      </ConfirmDialog>
+
+      {/* Reactivate Confirmation Dialog */}
+      <ConfirmDialog
+        isOpen={Boolean(reactivateTarget)}
+        title="Reactivate User Account?"
+        message="Are you sure you want to reactivate this user account? The user will regain access to the HR Portal according to their assigned role."
+        confirmLabel="Reactivate User"
+        cancelLabel="Cancel"
+        variant="primary"
+        isLoading={isProcessing}
+        onConfirm={handleConfirmReactivate}
+        onClose={() => !isProcessing && setReactivateTarget(null)}
+      >
+        {reactivateTarget && (
+          <div className="confirm-dialog__user-meta">
+            <div className="confirm-dialog__user-meta-row">
+              <span className="confirm-dialog__user-meta-label">User:</span>
+              <span className="confirm-dialog__user-meta-val">{reactivateTarget.name}</span>
+            </div>
+            <div className="confirm-dialog__user-meta-row">
+              <span className="confirm-dialog__user-meta-label">Email:</span>
+              <span className="confirm-dialog__user-meta-val">{reactivateTarget.email}</span>
+            </div>
+            <div className="confirm-dialog__user-meta-row">
+              <span className="confirm-dialog__user-meta-label">Assigned Role:</span>
+              <span className="confirm-dialog__user-meta-val">{reactivateTarget.role}</span>
+            </div>
+          </div>
+        )}
+      </ConfirmDialog>
+
+      {/* Role Change Confirmation Dialog */}
+      <ConfirmDialog
+        isOpen={Boolean(pendingRoleChange)}
+        title="Confirm Role Change?"
+        message={`Are you sure you want to change this user's role from ${pendingRoleChange?.user?.role} to ${pendingRoleChange?.newRole}? This may change the user's permissions and access to HR Portal features.`}
+        confirmLabel="Confirm Role Change"
+        cancelLabel="Cancel"
+        variant="primary"
+        isLoading={isProcessing}
+        onConfirm={handleConfirmRoleChange}
+        onClose={() => !isProcessing && setPendingRoleChange(null)}
+      >
+        {pendingRoleChange && (
+          <>
+            <div className="confirm-dialog__user-meta">
+              <div className="confirm-dialog__user-meta-row">
+                <span className="confirm-dialog__user-meta-label">User:</span>
+                <span className="confirm-dialog__user-meta-val">{pendingRoleChange.user.name}</span>
+              </div>
+              <div className="confirm-dialog__user-meta-row">
+                <span className="confirm-dialog__user-meta-label">Email:</span>
+                <span className="confirm-dialog__user-meta-val">{pendingRoleChange.user.email}</span>
+              </div>
+            </div>
+
+            <div className="confirm-dialog__role-preview">
+              <div className="confirm-dialog__role-box">
+                <span className="confirm-dialog__role-label">Current Role</span>
+                <Badge variant={pendingRoleChange.user.role === ROLES.SUPER_ADMIN ? 'danger' : 'info'}>
+                  {pendingRoleChange.user.role}
+                </Badge>
+              </div>
+              <span className="confirm-dialog__role-arrow">➜</span>
+              <div className="confirm-dialog__role-box">
+                <span className="confirm-dialog__role-label">Proposed Role</span>
+                <Badge variant={pendingRoleChange.newRole === ROLES.SUPER_ADMIN ? 'danger' : 'info'}>
+                  {pendingRoleChange.newRole}
+                </Badge>
+              </div>
+            </div>
+
+            {(pendingRoleChange.user.role === ROLES.SUPER_ADMIN || pendingRoleChange.newRole === ROLES.SUPER_ADMIN) && (
+              <div className="confirm-dialog__admin-warning">
+                <div className="confirm-dialog__admin-warning-icon">⚠️</div>
+                <div>
+                  <div className="confirm-dialog__admin-warning-title">
+                    {pendingRoleChange.newRole === ROLES.SUPER_ADMIN
+                      ? 'Elevated Privileges Warning'
+                      : 'Privilege Revocation Warning'}
+                  </div>
+                  <p className="confirm-dialog__admin-warning-text">
+                    {pendingRoleChange.newRole === ROLES.SUPER_ADMIN
+                      ? 'Granting SUPER_ADMIN role provides unrestricted administrative access across the platform, including system settings, audit logs, and global user permissions.'
+                      : 'Demoting from SUPER_ADMIN will immediately revoke top-level administrative authority and restrict access to standard HR operations.'}
+                  </p>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </ConfirmDialog>
 
       {/* Delete Confirmation */}
       <ConfirmDialog
@@ -246,9 +470,11 @@ export default function UserManagementPage() {
         title="Remove User Account"
         message={`Are you sure you want to permanently delete user account ${confirmTarget?.email}? This action cannot be undone.`}
         confirmLabel="Delete User"
+        cancelLabel="Cancel"
         variant="danger"
+        isLoading={isProcessing}
         onConfirm={handleDeleteUser}
-        onClose={() => setConfirmTarget(null)}
+        onClose={() => !isProcessing && setConfirmTarget(null)}
       />
     </div>
   );

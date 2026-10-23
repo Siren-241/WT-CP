@@ -16,6 +16,16 @@ const SAMPLE_LOGS = [
   { id: 'log-108', timestamp: '2026-10-18 11:22:10', actor: 'elena.admin@enterprise.internal', action: 'DEPARTMENT_DELETED', resource: 'Department: QA Deprecated', ip: '192.168.1.110', status: 'SUCCESS' },
 ];
 
+// Format event type from SNAKE_CASE to Title Case (e.g. ROLE_MODIFIED -> Role Modified)
+function formatEventType(eventType) {
+  if (!eventType) return '';
+  return eventType
+    .toLowerCase()
+    .split('_')
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
+}
+
 export default function AuditLogPage() {
   const { notify } = useNotification();
   const [logs] = useState(SAMPLE_LOGS);
@@ -69,28 +79,17 @@ export default function AuditLogPage() {
     {
       key: 'action',
       label: 'Event Type',
-      render: (val) => {
-        let variant = 'info';
-        if (val.includes('FAILED')) variant = 'danger';
-        else if (val.includes('DELETED')) variant = 'warning';
-        else if (val.includes('CREATED') || val.includes('LOGIN')) variant = 'success';
-        return <Badge variant={variant}>{val}</Badge>;
-      },
+      render: (val) => (
+        <span style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-primary)', fontWeight: 'var(--font-medium)' }}>
+          {formatEventType(val)}
+        </span>
+      ),
     },
     {
       key: 'resource',
       label: 'Target Resource / Detail',
       render: (val) => (
         <span style={{ fontSize: 'var(--text-sm)' }}>{val}</span>
-      ),
-    },
-    {
-      key: 'ip',
-      label: 'Source IP',
-      render: (val) => (
-        <code style={{ fontSize: 'var(--text-xs)', background: 'var(--color-bg)', padding: '2px 6px', borderRadius: '4px' }}>
-          {val}
-        </code>
       ),
     },
     {

@@ -164,8 +164,8 @@
 }
 
 .dept-bars-grid {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
   gap: var(--space-4);
 }
 
@@ -381,11 +381,10 @@
   color: white;
 }
 
-/* Middle Grid */
+/* Middle Grid — Full Width Department Analytics */
 .dashboard__middle-grid {
-  display: grid;
-  grid-template-columns: 2fr 1.2fr;
-  gap: var(--space-6);
+  display: block;
+  width: 100%;
 }
 
 .card-header-clean {
@@ -420,28 +419,10 @@
 }
 .link-subtle:hover { color: var(--color-primary-light); }
 
-/* Shift Bars */
-.shift-bars-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-
-.shift-bar-info {
-  display: flex;
-  justify-content: space-between;
-  font-size: var(--text-xs);
-  font-weight: 500;
-  margin-bottom: 6px;
-}
-
-.shift-bar-name { color: var(--color-text-primary); }
-.shift-bar-metric { color: var(--color-text-secondary); font-family: var(--font-mono); }
-
 .progress-bar-bg {
   width: 100%;
   height: 8px;
-  background: rgba(30, 41, 59, 0.8);
+  background: var(--color-surface-3);
   border-radius: var(--radius-full);
   overflow: hidden;
 }
@@ -456,66 +437,18 @@
 .progress-bar-fill--indigo  { background: linear-gradient(90deg, #6366f1, #818cf8); }
 .progress-bar-fill--amber   { background: linear-gradient(90deg, #f59e0b, #fbbf24); }
 
-/* Telemetry Items */
-.telemetry-items {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-.telemetry-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--space-3);
-  background: var(--color-surface-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  font-size: var(--text-xs);
-}
-
-.telemetry-name {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--color-text-primary);
-  font-weight: 500;
-}
-
-.telemetry-val {
-  color: var(--color-text-secondary);
+/* Table Text Formats */
+.emp-code-text {
   font-family: var(--font-mono);
-}
-
-/* Table Feed elements */
-.feed-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.feed-pulse {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #10b981;
-  animation: pulseDot 2s infinite;
-}
-
-.feed-status {
   font-size: var(--text-xs);
-  color: #34d399;
-  font-weight: 500;
+  color: var(--color-text-secondary);
+  font-weight: var(--font-weight-medium);
 }
 
-.emp-code-pill {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  padding: 2px 6px;
-  border-radius: var(--radius-sm);
-  background: var(--color-surface-2);
-  border: 1px solid var(--color-border);
+.punch-source-text {
+  font-size: var(--text-xs);
   color: var(--color-text-secondary);
+  font-weight: var(--font-weight-medium);
 }
 
 .dept-code-tag {
@@ -542,8 +475,27 @@
 .text-rose    { color: #f43f5e; }
 .text-cyan    { color: #22d3ee; }
 
-@media (max-width: 1024px) {
-  .dashboard__middle-grid {
+
+
+/* Quick Add Employee Form */
+.quick-add-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: 100%;
+}
+
+.quick-add-form__row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+  width: 100%;
+}
+
+@media (max-width: 600px) {
+  .quick-add-form__row {
     grid-template-columns: 1fr;
+    gap: var(--space-3);
   }
 }
+

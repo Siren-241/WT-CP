@@ -9,24 +9,21 @@ import TablePagination from '@components/tables/TablePagination';
 import {
   Download,
   Search,
-  Radio,
-  Cpu,
-  Smartphone,
 } from 'lucide-react';
 import './ExportPage.css';
 
 // Synthetic enterprise factory attendance log generator
 const GENERATE_LOGS = [
-  { id: 'att-1', date: '2026-10-20', employee_code: 'EMP-0101', name: 'Amara Vance', department_code: 'PROD-LINE-A', shift: 'SH-01-MORN', clockIn: '05:52', clockOut: '14:35', regHours: 8.0, otHours: 0.0, source: 'Hardware RFID', status: 'Present', salary_type: 'Hourly', rate: 28.50 },
-  { id: 'att-2', date: '2026-10-20', employee_code: 'EMP-0102', name: 'Liam O’Connor', department_code: 'PROD-LINE-B', shift: 'SH-01-MORN', clockIn: '05:58', clockOut: '17:00', regHours: 8.0, otHours: 2.5, source: 'Biometric Scanner', status: 'Overtime', salary_type: 'Hourly', rate: 31.00 },
-  { id: 'att-3', date: '2026-10-20', employee_code: 'EMP-0103', name: 'Sarah Miller', department_code: 'HR-ADMIN', shift: 'SH-GEN-DAY', clockIn: '08:45', clockOut: '18:15', regHours: 8.0, otHours: 0.25, source: 'Mobile GPS', status: 'Present', salary_type: 'Monthly', rate: 7500.00 },
-  { id: 'att-4', date: '2026-10-20', employee_code: 'EMP-0104', name: 'Alex Johnson', department_code: 'MAINT-ENG', shift: 'SH-GEN-DAY', clockIn: '08:30', clockOut: '18:00', regHours: 8.0, otHours: 0.0, source: 'Hardware RFID', status: 'Present', salary_type: 'Monthly', rate: 8400.00 },
-  { id: 'att-5', date: '2026-10-20', employee_code: 'EMP-0105', name: 'Elena Rostova', department_code: 'QA-LAB', shift: 'SH-01-MORN', clockIn: '05:50', clockOut: '14:30', regHours: 8.0, otHours: 0.0, source: 'Biometric Scanner', status: 'Present', salary_type: 'Monthly', rate: 6200.00 },
-  { id: 'att-6', date: '2026-10-20', employee_code: 'EMP-0106', name: 'Marcus Brody', department_code: 'PROD-LINE-A', shift: 'SH-01-MORN', clockIn: '06:04', clockOut: '17:34', regHours: 8.0, otHours: 3.0, source: 'Hardware RFID', status: 'Overtime', salary_type: 'Monthly', rate: 6800.00 },
-  { id: 'att-7', date: '2026-10-20', employee_code: 'EMP-0107', name: 'Carlos Rivera', department_code: 'LOG-WH', shift: 'SH-02-EVE', clockIn: '13:50', clockOut: '22:30', regHours: 8.0, otHours: 0.0, source: 'Mobile GPS', status: 'Present', salary_type: 'Monthly', rate: 5800.00 },
-  { id: 'att-8', date: '2026-10-20', employee_code: 'EMP-0108', name: 'Priya Sharma', department_code: 'QA-LAB', shift: 'SH-02-EVE', clockIn: '13:55', clockOut: '22:45', regHours: 8.0, otHours: 0.25, source: 'Biometric Scanner', status: 'Present', salary_type: 'Hourly', rate: 27.00 },
-  { id: 'att-9', date: '2026-10-20', employee_code: 'EMP-0110', name: 'Zara Novak', department_code: 'MAINT-ENG', shift: 'SH-03-NIGHT', clockIn: '21:50', clockOut: '09:00', regHours: 8.0, otHours: 2.5, source: 'Hardware RFID', status: 'Overtime', salary_type: 'Hourly', rate: 34.00 },
-  { id: 'att-10', date: '2026-10-20', employee_code: 'EMP-0112', name: 'Chloe Dubois', department_code: 'PROD-LINE-A', shift: 'SH-01-MORN', clockIn: '06:12', clockOut: '14:30', regHours: 7.8, otHours: 0.0, source: 'Hardware RFID', status: 'Late Grace', salary_type: 'Hourly', rate: 25.00 },
+  { id: 'att-1', date: '2026-10-20', employee_code: 'EMP-0101', name: 'Amara Vance', department_code: 'FACTORY', shift: 'MORN', clockIn: '05:52', clockOut: '14:05', regHours: 8.0, otHours: 0.0, source: 'Hardware RFID', status: 'Present', salary_type: 'Hourly', rate: 28.50 },
+  { id: 'att-2', date: '2026-10-20', employee_code: 'EMP-0102', name: 'Liam O’Connor', department_code: 'FACTORY', shift: 'MORN', clockIn: '05:58', clockOut: '16:30', regHours: 8.0, otHours: 2.5, source: 'Biometric Scanner', status: 'Overtime', salary_type: 'Hourly', rate: 31.00 },
+  { id: 'att-3', date: '2026-10-20', employee_code: 'EMP-0103', name: 'Sarah Miller', department_code: 'HR', shift: 'GEN', clockIn: '08:45', clockOut: '18:15', regHours: 8.0, otHours: 0.25, source: 'Mobile GPS', status: 'Present', salary_type: 'Monthly', rate: 7500.00 },
+  { id: 'att-4', date: '2026-10-20', employee_code: 'EMP-0104', name: 'Alex Johnson', department_code: 'IT', shift: 'GEN', clockIn: '08:30', clockOut: '18:00', regHours: 8.0, otHours: 0.0, source: 'Hardware RFID', status: 'Present', salary_type: 'Monthly', rate: 8400.00 },
+  { id: 'att-5', date: '2026-10-20', employee_code: 'EMP-0105', name: 'Elena Rostova', department_code: 'FACTORY', shift: 'MORN', clockIn: '05:50', clockOut: '14:00', regHours: 8.0, otHours: 0.0, source: 'Biometric Scanner', status: 'Present', salary_type: 'Monthly', rate: 6200.00 },
+  { id: 'att-6', date: '2026-10-20', employee_code: 'EMP-0106', name: 'Marcus Brody', department_code: 'FACTORY', shift: 'MORN', clockIn: '06:04', clockOut: '17:04', regHours: 8.0, otHours: 3.0, source: 'Hardware RFID', status: 'Overtime', salary_type: 'Monthly', rate: 6800.00 },
+  { id: 'att-7', date: '2026-10-20', employee_code: 'EMP-0107', name: 'Carlos Rivera', department_code: 'FACTORY', shift: 'EVE', clockIn: '13:50', clockOut: '22:00', regHours: 8.0, otHours: 0.0, source: 'Mobile GPS', status: 'Present', salary_type: 'Monthly', rate: 5800.00 },
+  { id: 'att-8', date: '2026-10-20', employee_code: 'EMP-0108', name: 'Priya Sharma', department_code: 'IT', shift: 'EVE', clockIn: '13:55', clockOut: '22:15', regHours: 8.0, otHours: 0.25, source: 'Biometric Scanner', status: 'Present', salary_type: 'Hourly', rate: 27.00 },
+  { id: 'att-9', date: '2026-10-20', employee_code: 'EMP-0110', name: 'Zara Novak', department_code: 'IT', shift: 'GEN', clockIn: '08:50', clockOut: '18:00', regHours: 8.0, otHours: 0.0, source: 'Hardware RFID', status: 'Present', salary_type: 'Hourly', rate: 34.00 },
+  { id: 'att-10', date: '2026-10-20', employee_code: 'EMP-0112', name: 'Chloe Dubois', department_code: 'FACTORY', shift: 'MORN', clockIn: '06:12', clockOut: '14:00', regHours: 7.8, otHours: 0.0, source: 'Hardware RFID', status: 'Late Grace', salary_type: 'Hourly', rate: 25.00 },
 ];
 
 export default function ExportPage() {
@@ -264,7 +261,7 @@ export default function ExportPage() {
                       </div>
                     </td>
                     <td className="dt__td">
-                      <span className="dept-code-tag">{log.department_code}</span>
+                      {log.department_code}
                     </td>
                     <td className="dt__td font-mono" style={{ fontSize: '12px' }}>
                       {log.shift}
@@ -281,16 +278,7 @@ export default function ExportPage() {
                       )}
                     </td>
                     <td className="dt__td">
-                      <div className="source-pill">
-                        {log.source.includes('RFID') ? (
-                          <Radio size={14} className="text-emerald" />
-                        ) : log.source.includes('Biometric') ? (
-                          <Cpu size={14} className="text-indigo" />
-                        ) : (
-                          <Smartphone size={14} className="text-cyan" />
-                        )}
-                        <span>{log.source}</span>
-                      </div>
+                      <span className="punch-source-text">{log.source}</span>
                     </td>
                     <td className="dt__td" style={{ textAlign: 'right' }}>
                       <Badge

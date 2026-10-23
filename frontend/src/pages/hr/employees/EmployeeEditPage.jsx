@@ -12,11 +12,9 @@ import Spinner from '@components/feedback/Spinner';
 import './EmployeeFormPage.css';
 
 const DEPT_OPTIONS = [
-  { value: 'engineering', label: 'Engineering' },
-  { value: 'hr',          label: 'Human Resources' },
-  { value: 'sales',       label: 'Sales' },
-  { value: 'finance',     label: 'Finance' },
-  { value: 'marketing',   label: 'Marketing' },
+  { value: 'HR Department',      label: 'HR Department' },
+  { value: 'IT Department',      label: 'IT Department' },
+  { value: 'Factory Department', label: 'Factory Department' },
 ];
 const STATUS_OPTIONS = [
   { value: 'active',   label: 'Active' },

@@ -1,5 +1,13 @@
 import { ROLES } from '@config/roles';
 import {
+  FACTORY_DEPARTMENTS,
+  FACTORY_SHIFTS,
+  normalizeDepartmentCode,
+  normalizeShiftCode,
+  validateShiftTimings,
+  getDepartmentName,
+} from '@config/factoryConfig';
+import {
   INITIAL_DEPARTMENTS,
   INITIAL_EMPLOYEES,
   INITIAL_SHIFTS,
@@ -25,9 +33,70 @@ function persist(key, data) {
   }
 }
 
-let departments = loadOrSeed('departments', INITIAL_DEPARTMENTS);
-let employees = loadOrSeed('employees', INITIAL_EMPLOYEES);
-let shifts = loadOrSeed('shifts', INITIAL_SHIFTS);
+function normalizeEmployeeRecord(emp) {
+  const normDept = normalizeDepartmentCode(emp.department_code || emp.department);
+  const normShift = normalizeShiftCode(emp.shift_id || emp.shift);
+  return {
+    ...emp,
+    department_code: normDept,
+    department: getDepartmentName(normDept),
+    shift_id: normShift,
+  };
+}
+
+// Initialize & auto-migrate stored data to enforce the 3 shifts & 3 departments
+let rawEmployees = loadOrSeed('employees', INITIAL_EMPLOYEES);
+let employees = Array.isArray(rawEmployees) ? rawEmployees.map(normalizeEmployeeRecord) : INITIAL_EMPLOYEES;
+
+let rawDepts = loadOrSeed('departments', INITIAL_DEPARTMENTS);
+let departments = FACTORY_DEPARTMENTS.map((canonical) => {
+  const match = Array.isArray(rawDepts)
+    ? rawDepts.find((d) => normalizeDepartmentCode(d.code || d.department_code || d.name) === canonical.department_code)
+    : null;
+  const count = employees.filter((e) => e.department_code === canonical.department_code).length;
+  return {
+    id: canonical.id,
+    name: canonical.name,
+    code: canonical.department_code,
+    manager: match?.manager || canonical.manager,
+    location: match?.location || canonical.location,
+    description: canonical.description,
+    allow_mobile_punch: match?.allow_mobile_punch ?? canonical.allow_mobile_punch,
+    employeeCount: count,
+  };
+});
+
+let rawShifts = loadOrSeed('shifts', INITIAL_SHIFTS);
+let shifts = FACTORY_SHIFTS.map((canonical) => {
+  const match = Array.isArray(rawShifts)
+    ? rawShifts.find((s) => normalizeShiftCode(s.shift_code || s.name || s.id) === canonical.shift_code)
+    : null;
+  const assigned = employees
+    .filter((e) => normalizeShiftCode(e.shift_id) === canonical.shift_code)
+    .map((e) => e.id);
+
+  return {
+    id: canonical.id,
+    name: canonical.name,
+    title: canonical.name,
+    shift_code: canonical.shift_code,
+    startTime: match?.startTime || canonical.startTime,
+    endTime: match?.endTime || canonical.endTime,
+    description: canonical.description,
+    breakDurationMins: Number(match?.breakDurationMins) || canonical.breakDurationMins,
+    overtimeBufferMins: Number(match?.overtimeBufferMins) || canonical.overtimeBufferMins,
+    maxOtHours: Number(match?.maxOtHours) || canonical.maxOtHours,
+    status: 'ACTIVE',
+    capacity: 50,
+    assignees: assigned,
+    assignedEmployeeIds: assigned,
+    activeWorkers: assigned.length,
+  };
+});
+
+persist('departments', departments);
+persist('shifts', shifts);
+persist('employees', employees);
 
 /**
  * Generate a decodable mock JWT token with role claims
@@ -85,7 +154,7 @@ export function mockAdapter(config) {
           headers: { 'content-type': 'application/json' },
           config,
         });
-      }, 120); // Small artificial latency for realistic UI spinners
+      }, 100);
     };
 
     const fail = (message, status = 400) => {
@@ -99,7 +168,7 @@ export function mockAdapter(config) {
           config,
         };
         reject(err);
-      }, 120);
+      }, 100);
     };
 
     // ── AUTH ENDPOINTS ───────────────────────────────────────────
@@ -152,12 +221,16 @@ export function mockAdapter(config) {
           (e) =>
             e.name.toLowerCase().includes(q) ||
             e.email.toLowerCase().includes(q) ||
-            e.department.toLowerCase().includes(q)
+            (e.department && e.department.toLowerCase().includes(q)) ||
+            (e.department_code && e.department_code.toLowerCase().includes(q))
         );
       }
 
       if (params.department) {
-        filtered = filtered.filter((e) => e.department === params.department);
+        const norm = normalizeDepartmentCode(params.department);
+        filtered = filtered.filter(
+          (e) => e.department_code === norm || e.department === params.department
+        );
       }
 
       if (params.status && params.status !== 'ALL') {
@@ -166,7 +239,7 @@ export function mockAdapter(config) {
 
       const total = filtered.length;
       const page = Math.max(1, parseInt(params.page || 1, 10));
-      const limit = Math.max(1, parseInt(params.limit || 10, 10));
+      const limit = Math.max(1, parseInt(params.limit || 50, 10));
       const totalPages = Math.ceil(total / limit) || 1;
       const start = (page - 1) * limit;
       const paginated = filtered.slice(start, start + limit);
@@ -191,12 +264,17 @@ export function mockAdapter(config) {
 
     // POST /employees
     if (method === 'POST' && path === '/employees') {
+      const normDept = normalizeDepartmentCode(body.department || body.department_code);
+      const normShift = normalizeShiftCode(body.shift_id || body.shift);
+
       const newEmp = {
         id: `emp-${Date.now()}`,
         name: body.name || 'Unnamed Employee',
-        email: body.email || 'employee@enterprise.internal',
-        department: body.department || 'Engineering',
-        role: body.role || 'Staff Member',
+        email: body.email || 'employee@factory.internal',
+        department_code: normDept,
+        department: getDepartmentName(normDept),
+        shift_id: normShift,
+        role: body.role || 'Production Staff',
         status: body.status || 'ACTIVE',
         phone: body.phone || '+1 555-0100',
         joinDate: body.joinDate || new Date().toISOString().split('T')[0],
@@ -211,7 +289,23 @@ export function mockAdapter(config) {
       const id = empMatch[1];
       const idx = employees.findIndex((e) => e.id === id);
       if (idx === -1) return fail('Employee not found', 404);
-      employees[idx] = { ...employees[idx], ...body, id };
+
+      const normDept = body.department || body.department_code
+        ? normalizeDepartmentCode(body.department || body.department_code)
+        : employees[idx].department_code;
+
+      const normShift = body.shift_id || body.shift
+        ? normalizeShiftCode(body.shift_id || body.shift)
+        : employees[idx].shift_id;
+
+      employees[idx] = {
+        ...employees[idx],
+        ...body,
+        id,
+        department_code: normDept,
+        department: getDepartmentName(normDept),
+        shift_id: normShift,
+      };
       persist('employees', employees);
       return respond(employees[idx]);
     }
@@ -226,56 +320,91 @@ export function mockAdapter(config) {
 
     // ── DEPARTMENTS ENDPOINTS ────────────────────────────────────
     if (method === 'GET' && path === '/departments') {
-      return respond(departments);
+      // Recalculate employee counts
+      const updatedDepts = departments.map((d) => ({
+        ...d,
+        employeeCount: employees.filter((e) => e.department_code === d.code).length,
+      }));
+      return respond(updatedDepts);
     }
 
     const deptMatch = path.match(/^\/departments\/([^/]+)$/);
     if (method === 'GET' && deptMatch) {
       const id = deptMatch[1];
-      const found = departments.find((d) => d.id === id);
-      if (found) return respond(found);
+      const found = departments.find(
+        (d) => d.id === id || d.code === id.toUpperCase()
+      );
+      if (found) {
+        return respond({
+          ...found,
+          employeeCount: employees.filter((e) => e.department_code === found.code).length,
+        });
+      }
       return fail('Department not found', 404);
     }
 
+    // POST /departments — RESTRICTED TO EXACT 3 DEPARTMENTS
     if (method === 'POST' && path === '/departments') {
-      const newDept = {
-        id: `dept-${Date.now()}`,
-        name: body.name || 'New Department',
-        code: body.code || 'DEPT',
-        manager: body.manager || 'Unassigned',
-        employeeCount: 0,
-        description: body.description || '',
-      };
-      departments = [...departments, newDept];
-      persist('departments', departments);
-      return respond(newDept, 201);
+      return fail(
+        'Creation of additional departments is restricted. Factory operates strictly with HR, IT, and Factory departments.',
+        400
+      );
     }
 
     if (method === 'PUT' && deptMatch) {
       const id = deptMatch[1];
-      const idx = departments.findIndex((d) => d.id === id);
+      const idx = departments.findIndex(
+        (d) => d.id === id || d.code === id.toUpperCase()
+      );
       if (idx === -1) return fail('Department not found', 404);
-      departments[idx] = { ...departments[idx], ...body, id };
+
+      departments[idx] = {
+        ...departments[idx],
+        ...body,
+        id: departments[idx].id,
+        code: departments[idx].code,
+        name: departments[idx].name,
+      };
       persist('departments', departments);
       return respond(departments[idx]);
     }
 
     if (method === 'DELETE' && deptMatch) {
-      const id = deptMatch[1];
-      departments = departments.filter((d) => d.id !== id);
-      persist('departments', departments);
-      return respond({ success: true, message: 'Department deleted' });
+      return fail('The core factory departments cannot be deleted.', 400);
     }
 
     // ── SHIFTS ENDPOINTS ─────────────────────────────────────────
     if (method === 'GET' && path === '/shifts') {
-      let filtered = [...shifts];
+      let result = shifts.map((s) => {
+        const assignees = employees
+          .filter((e) => normalizeShiftCode(e.shift_id) === s.shift_code && e.status !== 'TERMINATED')
+          .map((e) => e.id);
+        return {
+          ...s,
+          assignees,
+          assignedEmployeeIds: assignees,
+          activeWorkers: assignees.length,
+        };
+      });
+
       if (params.department) {
-        filtered = filtered.filter((s) => s.department === params.department);
+        const deptNorm = normalizeDepartmentCode(params.department);
+        result = result.map((s) => {
+          const deptAssignees = employees
+            .filter((e) => normalizeShiftCode(e.shift_id) === s.shift_code && e.department_code === deptNorm)
+            .map((e) => e.id);
+          return {
+            ...s,
+            assignees: deptAssignees,
+            assignedEmployeeIds: deptAssignees,
+            activeWorkers: deptAssignees.length,
+          };
+        });
       }
+
       return respond({
-        data: filtered,
-        total: filtered.length,
+        data: result,
+        total: result.length,
         page: 1,
         limit: 50,
         totalPages: 1,
@@ -285,43 +414,100 @@ export function mockAdapter(config) {
     const shiftMatch = path.match(/^\/shifts\/([^/]+)$/);
     if (method === 'GET' && shiftMatch) {
       const id = shiftMatch[1];
-      const found = shifts.find((s) => s.id === id);
-      if (found) return respond(found);
+      const found = shifts.find(
+        (s) => s.id === id || s.shift_code === normalizeShiftCode(id)
+      );
+      if (found) {
+        const assignees = employees
+          .filter((e) => normalizeShiftCode(e.shift_id) === found.shift_code && e.status !== 'TERMINATED')
+          .map((e) => e.id);
+        return respond({
+          ...found,
+          assignees,
+          assignedEmployeeIds: assignees,
+          activeWorkers: assignees.length,
+        });
+      }
       return fail('Shift not found', 404);
     }
 
+    // POST /shifts — RESTRICTED TO EXACT 3 SHIFTS
     if (method === 'POST' && path === '/shifts') {
-      const newShift = {
-        id: `sh-${Date.now()}`,
-        title: body.title || 'General Shift',
-        department: body.department || 'Operations',
-        startTime: body.startTime || '09:00',
-        endTime: body.endTime || '17:00',
-        date: body.date || new Date().toISOString().split('T')[0],
-        capacity: body.capacity || 5,
-        assignees: body.assignees || [],
-      };
-      shifts = [...shifts, newShift];
-      persist('shifts', shifts);
-      return respond(newShift, 201);
+      return fail(
+        'Creation of additional shift types is restricted. Factory operates strictly with Morning, Evening, and General shifts.',
+        400
+      );
     }
 
+    // PUT /shifts/:id — UPDATE SHIFT TIMINGS
+    if (method === 'PUT' && shiftMatch) {
+      const id = shiftMatch[1];
+      const idx = shifts.findIndex(
+        (s) => s.id === id || s.shift_code === normalizeShiftCode(id)
+      );
+      if (idx === -1) return fail('Shift not found', 404);
+
+      if (body.startTime || body.endTime) {
+        const st = body.startTime || shifts[idx].startTime;
+        const et = body.endTime || shifts[idx].endTime;
+        const validation = validateShiftTimings(st, et);
+        if (!validation.valid) {
+          return fail(validation.error, 400);
+        }
+      }
+
+      shifts[idx] = {
+        ...shifts[idx],
+        ...body,
+        id: shifts[idx].id,
+        shift_code: shifts[idx].shift_code,
+        name: shifts[idx].name,
+      };
+      persist('shifts', shifts);
+      return respond(shifts[idx]);
+    }
+
+    // POST /shifts/:id/assign — ASSIGN EMPLOYEES TO SHIFT
     const assignMatch = path.match(/^\/shifts\/([^/]+)\/assign$/);
     if (method === 'POST' && assignMatch) {
       const id = assignMatch[1];
-      const idx = shifts.findIndex((s) => s.id === id);
-      if (idx === -1) return fail('Shift not found', 404);
-      shifts[idx].assignees = body.employeeIds || [];
+      const shiftIdx = shifts.findIndex(
+        (s) => s.id === id || s.shift_code === normalizeShiftCode(id)
+      );
+      if (shiftIdx === -1) return fail('Shift not found', 404);
+
+      const targetShiftCode = shifts[shiftIdx].shift_code;
+      const employeeIds = Array.isArray(body.employeeIds) ? body.employeeIds : [];
+
+      // Validate all employee IDs exist
+      const idSet = new Set(employeeIds);
+      employees = employees.map((emp) => {
+        if (idSet.has(emp.id)) {
+          return { ...emp, shift_id: targetShiftCode };
+        }
+        return emp;
+      });
+
+      shifts[shiftIdx].assignees = employeeIds;
+      shifts[shiftIdx].assignedEmployeeIds = employeeIds;
+      shifts[shiftIdx].activeWorkers = employeeIds.length;
+
+      persist('employees', employees);
       persist('shifts', shifts);
-      return respond(shifts[idx]);
+
+      return respond(shifts[shiftIdx]);
+    }
+
+    if (method === 'DELETE' && shiftMatch) {
+      return fail('The core factory shifts cannot be deleted.', 400);
     }
 
     // ── EXPORT ENDPOINTS ─────────────────────────────────────────
     if (method === 'GET' && path === '/export/employees/csv') {
       const csv = [
-        'ID,Name,Email,Department,Role,Status,JoinDate',
+        'ID,Name,Email,Department,Role,Shift,Status,JoinDate',
         ...employees.map(
-          (e) => `"${e.id}","${e.name}","${e.email}","${e.department}","${e.role}","${e.status}","${e.joinDate}"`
+          (e) => `"${e.id}","${e.name}","${e.email}","${e.department}","${e.role}","${e.shift_id}","${e.status}","${e.joinDate}"`
         ),
       ].join('\n');
       const blob = new Blob([csv], { type: 'text/csv' });

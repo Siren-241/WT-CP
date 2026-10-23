@@ -15,10 +15,8 @@ import {
   Clock,
   Filter,
   DollarSign,
-  Briefcase,
   Phone,
   Mail,
-  Lock,
 } from 'lucide-react';
 import './EmployeeListPage.css';
 
@@ -47,12 +45,10 @@ export default function EmployeeListPage() {
     lastName: '',
     email: '',
     phone: '',
-    role: '',
-    department_code: departments[0]?.department_code || 'PROD-LINE-A',
-    shift_id: shifts[0]?.shift_code || 'SH-01-MORN',
+    department_code: departments[0]?.department_code || 'FACTORY',
+    shift_id: shifts[0]?.shift_code || 'MORN',
     salary_type: 'Hourly',
     base_salary: 28.00,
-    password: 'FactoryPass123!',
   };
 
   const [form, setForm] = useState(initialForm);
@@ -66,7 +62,7 @@ export default function EmployeeListPage() {
         emp.name.toLowerCase().includes(q) ||
         emp.employee_code.toLowerCase().includes(q) ||
         emp.email.toLowerCase().includes(q) ||
-        emp.role.toLowerCase().includes(q);
+        (emp.role && emp.role.toLowerCase().includes(q));
 
       const matchesDept = deptFilter ? emp.department_code === deptFilter : true;
       const matchesSalaryType = salaryTypeFilter ? emp.salary_type === salaryTypeFilter : true;
@@ -100,9 +96,7 @@ export default function EmployeeListPage() {
     if (!form.firstName.trim()) errs.firstName = 'First Name is required';
     if (!form.lastName.trim()) errs.lastName = 'Last Name is required';
     if (!form.email.trim()) errs.email = 'Corporate Email is required';
-    if (!form.role.trim()) errs.role = 'Role / Position is required';
     if (!form.base_salary || form.base_salary <= 0) errs.base_salary = 'Enter a valid positive salary';
-    if (!form.password || form.password.length < 6) errs.password = 'Password must be at least 6 characters';
     return errs;
   };
 
@@ -123,7 +117,7 @@ export default function EmployeeListPage() {
       phone: form.phone.trim() || '+1 555-0100',
       department_code: form.department_code,
       shift_id: form.shift_id,
-      role: form.role.trim(),
+      role: 'Factory Employee',
       salary_type: form.salary_type,
       base_salary: form.base_salary,
       status: 'ACTIVE',
@@ -263,7 +257,7 @@ export default function EmployeeListPage() {
                       </div>
                     </td>
                     <td className="dt__td">
-                      <span className="dept-code-tag">{emp.department_code}</span>
+                      <span className="emp-dept-text">{emp.department_code}</span>
                     </td>
                     <td className="dt__td">
                       <span className="shift-badge-pill">
@@ -271,7 +265,7 @@ export default function EmployeeListPage() {
                       </span>
                     </td>
                     <td className="dt__td">
-                      <span className={`salary-type-pill salary-type-pill--${emp.salary_type.toLowerCase()}`}>
+                      <span className="emp-comp-text">
                         {emp.salary_type}
                       </span>
                     </td>
@@ -327,9 +321,34 @@ export default function EmployeeListPage() {
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         title="Register New Factory Employee"
+        size="md"
+        footer={
+          <>
+            <button
+              type="button"
+              className="btn btn--secondary"
+              onClick={() => setIsModalOpen(false)}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="register-employee-form"
+              className="btn btn--primary"
+            >
+              <UserPlus size={16} /> Register Employee
+            </button>
+          </>
+        }
       >
-        <form onSubmit={handleCreateEmployee} className="modal-emp-form">
-          <div className="form-row-2">
+        <form
+          id="register-employee-form"
+          onSubmit={handleCreateEmployee}
+          className="modal-emp-form"
+          noValidate
+        >
+          <div className="emp-form-grid">
+            {/* 1. Employee Code */}
             <div>
               <label className="form-label">
                 Employee Code <span className="text-rose">*</span>
@@ -345,6 +364,7 @@ export default function EmployeeListPage() {
               {formErrors.employee_code && <span className="form-error">{formErrors.employee_code}</span>}
             </div>
 
+            {/* 2. Department Code */}
             <div>
               <label className="form-label">
                 Department Code <span className="text-rose">*</span>
@@ -362,9 +382,8 @@ export default function EmployeeListPage() {
                 ))}
               </select>
             </div>
-          </div>
 
-          <div className="form-row-2">
+            {/* 3. First Name */}
             <div>
               <label className="form-label">
                 First Name <span className="text-rose">*</span>
@@ -380,6 +399,7 @@ export default function EmployeeListPage() {
               {formErrors.firstName && <span className="form-error">{formErrors.firstName}</span>}
             </div>
 
+            {/* 4. Last Name */}
             <div>
               <label className="form-label">
                 Last Name <span className="text-rose">*</span>
@@ -394,9 +414,8 @@ export default function EmployeeListPage() {
               />
               {formErrors.lastName && <span className="form-error">{formErrors.lastName}</span>}
             </div>
-          </div>
 
-          <div className="form-row-2">
+            {/* 5. Corporate Email */}
             <div>
               <label className="form-label">
                 Corporate Email <span className="text-rose">*</span>
@@ -415,6 +434,7 @@ export default function EmployeeListPage() {
               {formErrors.email && <span className="form-error">{formErrors.email}</span>}
             </div>
 
+            {/* 6. Phone Number */}
             <div>
               <label className="form-label">Phone Number</label>
               <div className="input-with-icon">
@@ -429,27 +449,8 @@ export default function EmployeeListPage() {
                 />
               </div>
             </div>
-          </div>
 
-          <div className="form-row-2">
-            <div>
-              <label className="form-label">
-                Factory Role / Title <span className="text-rose">*</span>
-              </label>
-              <div className="input-with-icon">
-                <Briefcase size={15} className="input-icon" />
-                <input
-                  type="text"
-                  name="role"
-                  className={`form-input has-icon ${formErrors.role ? 'form-input--error' : ''}`}
-                  value={form.role}
-                  onChange={handleFormChange}
-                  placeholder="Assembly Specialist, QA Inspector..."
-                />
-              </div>
-              {formErrors.role && <span className="form-error">{formErrors.role}</span>}
-            </div>
-
+            {/* 7. Assigned Shift ID */}
             <div>
               <label className="form-label">
                 Assigned Shift ID <span className="text-rose">*</span>
@@ -467,9 +468,8 @@ export default function EmployeeListPage() {
                 ))}
               </select>
             </div>
-          </div>
 
-          <div className="form-row-2">
+            {/* 8. Salary Compensation Type */}
             <div>
               <label className="form-label">Salary Compensation Type</label>
               <select
@@ -483,7 +483,8 @@ export default function EmployeeListPage() {
               </select>
             </div>
 
-            <div>
+            {/* 9. Base Salary (spans 2 columns on desktop for perfect balance) */}
+            <div className="emp-form-grid__full">
               <label className="form-label">
                 Base Salary ({form.salary_type === 'Hourly' ? '$/hour' : '$/month'}) <span className="text-rose">*</span>
               </label>
@@ -500,39 +501,6 @@ export default function EmployeeListPage() {
               </div>
               {formErrors.base_salary && <span className="form-error">{formErrors.base_salary}</span>}
             </div>
-          </div>
-
-          <div>
-            <label className="form-label">
-              Initial Portal Password <span className="text-rose">*</span>
-            </label>
-            <div className="input-with-icon">
-              <Lock size={15} className="input-icon" />
-              <input
-                type="text"
-                name="password"
-                className={`form-input has-icon ${formErrors.password ? 'form-input--error' : ''}`}
-                value={form.password}
-                onChange={handleFormChange}
-              />
-            </div>
-            {formErrors.password && <span className="form-error">{formErrors.password}</span>}
-            <small style={{ color: 'var(--color-text-muted)', fontSize: '11px', marginTop: '4px', display: 'block' }}>
-              Worker can change this upon first login to the mobile or hardware terminal.
-            </small>
-          </div>
-
-          <div className="modal-actions">
-            <button
-              type="button"
-              className="btn btn--secondary"
-              onClick={() => setIsModalOpen(false)}
-            >
-              Cancel
-            </button>
-            <button type="submit" className="btn btn--primary">
-              <UserPlus size={16} /> Register Employee
-            </button>
           </div>
         </form>
       </Modal>

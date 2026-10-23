@@ -121,25 +121,18 @@
   font-family: var(--font-mono);
 }
 
-.salary-type-pill {
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  padding: 2px 6px;
-  border-radius: var(--radius-sm);
+.emp-dept-text {
+  font-size: var(--text-xs);
+  color: var(--color-text-primary);
+  font-weight: 500;
+  letter-spacing: 0.02em;
 }
 
-.salary-type-pill--hourly {
-  background: rgba(16, 185, 129, 0.15);
-  color: #34d399;
-  border: 1px solid rgba(16, 185, 129, 0.3);
-}
-
-.salary-type-pill--monthly {
-  background: rgba(129, 140, 248, 0.15);
-  color: #818cf8;
-  border: 1px solid rgba(129, 140, 248, 0.3);
+.emp-comp-text {
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+  font-weight: 500;
+  letter-spacing: 0.02em;
 }
 
 .btn-icon-danger {
@@ -174,6 +167,16 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: var(--space-4);
+}
+
+.emp-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.emp-form-grid__full {
+  grid-column: span 2;
 }
 
 .form-label {
@@ -225,5 +228,14 @@
 @media (max-width: 640px) {
   .form-row-2 {
     grid-template-columns: 1fr;
+  }
+
+  .emp-form-grid {
+    grid-template-columns: 1fr;
+    gap: var(--space-3);
+  }
+
+  .emp-form-grid__full {
+    grid-column: span 1;
   }
 }

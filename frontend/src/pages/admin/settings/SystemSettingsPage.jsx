@@ -1,14 +1,12 @@
 import { useState } from 'react';
 import Card from '@components/common/Card';
 import FormInput from '@components/forms/FormInput';
-import FormSelect from '@components/forms/FormSelect';
 import { useAttendanceSystem } from '@context/AttendanceSystemContext';
 import { useNotification } from '@context/NotificationContext';
 import Spinner from '@components/feedback/Spinner';
 import {
   ShieldAlert,
   Smartphone,
-  Radio,
   MapPin,
   Save,
   AlertTriangle,
@@ -28,18 +26,13 @@ export default function SystemSettingsPage() {
   const [settings, setSettings] = useState({
     factoryName: 'AutoTech Precision Manufacturing - Plant 04',
     plantCoordinates: '18.5204° N, 73.8567° E',
-    rfidHeartbeatSecs: '5',
-    otMultiplier: '1.5',
-    autoApproveOtMins: '30',
-    enforceMfa: true,
-    hardwareSyncMode: 'LIVE_WEBSOCKET',
   });
 
   const handleChange = (e) => {
-    const { name, value, type, checked } = e.target;
+    const { name, value } = e.target;
     setSettings((prev) => ({
       ...prev,
-      [name]: type === 'checkbox' ? checked : value,
+      [name]: value,
     }));
   };
 
@@ -48,7 +41,7 @@ export default function SystemSettingsPage() {
     setSaving(true);
     setTimeout(() => {
       setSaving(false);
-      notify.success('Factory system parameters and telemetry settings saved.');
+      notify.success('Factory location and perimeter configuration updated.');
     }, 500);
   };
 
@@ -58,7 +51,7 @@ export default function SystemSettingsPage() {
         <div>
           <h1 className="page-title">System Settings & Mobile Killswitch</h1>
           <p className="page-subtitle">
-            Configure master attendance killswitch policies, geofence radius boundaries, and hardware RFID sync
+            Configure master attendance authorization policies and geofence radius boundaries
           </p>
         </div>
 
@@ -71,41 +64,36 @@ export default function SystemSettingsPage() {
         </button>
       </div>
 
-      {/* ── 1. PROMINENT MASTER MOBILE KILLSWITCH PANEL ── */}
+      {/* ── 1. MASTER MOBILE ATTENDANCE KILLSWITCH CONTROL ── */}
       <div className={`killswitch-panel ${mobileKillswitchActive ? 'killswitch-panel--active' : ''}`}>
         <div className="killswitch-panel__body">
           <div className="killswitch-panel__icon-box">
             {mobileKillswitchActive ? (
-              <ShieldAlert size={32} className="text-rose animate-pulse" />
+              <ShieldAlert size={30} className="text-rose" />
             ) : (
-              <Smartphone size={32} className="text-emerald" />
+              <Smartphone size={30} className="text-primary" />
             )}
           </div>
 
           <div className="killswitch-panel__info">
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <h2 className="killswitch-panel__title">Global Mobile Attendance Service</h2>
-              <span className={`killswitch-badge ${mobileKillswitchActive ? 'killswitch-badge--locked' : 'killswitch-badge--active'}`}>
-                {mobileKillswitchActive ? '🛑 SERVICE LOCKED (KILLSWITCH ON)' : '🟢 ACTIVE & ONLINE'}
-              </span>
-            </div>
+            <h2 className="killswitch-panel__title">Global Mobile Attendance Service</h2>
             <p className="killswitch-panel__desc">
-              Master override switch. When locked, all mobile GPS clock-in/out requests are immediately rejected plant-wide regardless of department rules. Workers must punch via physical Hardware RFID turnstiles and Biometrics.
+              Master control for plant-wide mobile attendance access. When disabled, mobile GPS clock-in/out requests are restricted across all departments, requiring personnel to use physical terminal checkpoints.
             </p>
           </div>
         </div>
 
         <div className="killswitch-panel__action">
-          <label className="switch switch--lg">
+          <label className="switch switch--lg" title="Toggle Mobile Attendance Service">
             <input
               type="checkbox"
               checked={!mobileKillswitchActive}
               onChange={() => {
                 toggleMobileKillswitch();
                 if (!mobileKillswitchActive) {
-                  notify.warning('EMERGENCY: Mobile Attendance Killswitch activated! Mobile punches blocked.');
+                  notify.warning('Mobile Attendance Killswitch engaged. Mobile punches restricted.');
                 } else {
-                  notify.success('Mobile Attendance Service restored system-wide.');
+                  notify.success('Mobile Attendance Service setting enabled.');
                 }
               }}
             />
@@ -114,45 +102,47 @@ export default function SystemSettingsPage() {
         </div>
       </div>
 
-      {/* Killswitch Warning Message if activated */}
+      {/* Killswitch Alert Banner when locked */}
       {mobileKillswitchActive && (
         <div className="killswitch-alert-box animate-fade-in">
           <AlertTriangle size={20} className="text-rose flex-shrink-0" />
           <div>
-            <strong>CRITICAL WARNING: System-Wide Mobile Lockout Active</strong>
+            <strong>Notice: Master Mobile Access Restriction Active</strong>
             <p>
-              Mobile app clients currently display: <em>&ldquo;Factory mobile attendance is temporarily disabled by Plant Administration. Please use the RFID Gate Scanner or Biometric Console to clock in.&rdquo;</em>
+              Mobile attendance authorization is disabled at the system level. Mobile clock-ins will require plant physical checkpoint validation until re-enabled.
             </p>
           </div>
         </div>
       )}
 
-      {/* ── 2. PLANT & GEOFENCE SETTINGS ── */}
-      <form onSubmit={handleSave} className="settings-grid">
+      {/* ── 2. GEOFENCE & LOCATION PERIMETER ── */}
+      <form onSubmit={handleSave} className="settings-form">
         <Card className="settings-section">
           <h2 className="settings-section__title">
             <MapPin size={18} className="text-indigo" /> Geofence & Location Perimeter
           </h2>
 
-          <FormInput
-            id="factoryName"
-            name="factoryName"
-            label="Plant Facility Identifier"
-            value={settings.factoryName}
-            onChange={handleChange}
-          />
+          <div className="settings-fields-row">
+            <FormInput
+              id="factoryName"
+              name="factoryName"
+              label="Plant Facility Identifier"
+              value={settings.factoryName}
+              onChange={handleChange}
+            />
 
-          <FormInput
-            id="plantCoordinates"
-            name="plantCoordinates"
-            label="GPS Reference Coordinates (Center Point)"
-            value={settings.plantCoordinates}
-            onChange={handleChange}
-          />
+            <FormInput
+              id="plantCoordinates"
+              name="plantCoordinates"
+              label="GPS Reference Coordinates (Center Point)"
+              value={settings.plantCoordinates}
+              onChange={handleChange}
+            />
+          </div>
 
-          <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
-              <label className="form-label">Geofence Allowed Radius</label>
+          <div className="geofence-slider-container">
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
+              <label className="form-label" style={{ marginBottom: 0 }}>Geofence Allowed Radius</label>
               <span className="font-mono text-indigo font-bold">{geofenceRadius} meters</span>
             </div>
             <input
@@ -164,63 +154,9 @@ export default function SystemSettingsPage() {
               onChange={(e) => setGeofenceRadius(Number(e.target.value))}
               style={{ width: '100%', accentColor: 'var(--color-primary)' }}
             />
-            <small style={{ color: 'var(--color-text-muted)', fontSize: '11px', display: 'block', marginTop: '4px' }}>
-              Worker mobile GPS accuracy must be within {geofenceRadius}m of plant coordinates for authorized punch.
+            <small style={{ color: 'var(--color-text-muted)', fontSize: '12px', display: 'block', marginTop: '6px' }}>
+              Specifies the maximum distance (within {geofenceRadius}m) from plant reference coordinates permitted for mobile GPS attendance punches.
             </small>
-          </div>
-        </Card>
-
-        {/* ── 3. HARDWARE & RFID TURNSTILE TELEMETRY ── */}
-        <Card className="settings-section">
-          <h2 className="settings-section__title">
-            <Radio size={18} className="text-emerald" /> Hardware Telemetry & Overtime Engine
-          </h2>
-
-          <FormSelect
-            id="rfidHeartbeatSecs"
-            name="rfidHeartbeatSecs"
-            label="Turnstile RFID Heartbeat Interval"
-            value={settings.rfidHeartbeatSecs}
-            onChange={handleChange}
-          >
-            <option value="2">2 Seconds (High Throughput / Shift Change)</option>
-            <option value="5">5 Seconds (Normal Plant Floor)</option>
-            <option value="15">15 Seconds (Low Bandwidth)</option>
-          </FormSelect>
-
-          <FormInput
-            id="otMultiplier"
-            name="otMultiplier"
-            label="Standard Overtime Payroll Multiplier"
-            type="number"
-            step="0.1"
-            value={settings.otMultiplier}
-            onChange={handleChange}
-          />
-
-          <FormInput
-            id="autoApproveOtMins"
-            name="autoApproveOtMins"
-            label="Auto-Approve Overtime Threshold (Mins)"
-            type="number"
-            value={settings.autoApproveOtMins}
-            onChange={handleChange}
-          />
-
-          <div className="toggle-group" style={{ marginTop: 'var(--space-2)' }}>
-            <div className="toggle-label">
-              <span className="toggle-title">Enforce MFA for Plant Supervisors</span>
-              <span className="toggle-desc">Require TOTP authentication for shift manual override</span>
-            </div>
-            <label className="switch">
-              <input
-                type="checkbox"
-                name="enforceMfa"
-                checked={settings.enforceMfa}
-                onChange={handleChange}
-              />
-              <span className="slider" />
-            </label>
           </div>
         </Card>
       </form>

@@ -21,14 +21,11 @@ import {
   ClockAlert,
   Smartphone,
   ShieldAlert,
-  Radio,
   FileSpreadsheet,
   Building2,
   SlidersHorizontal,
   ExternalLink,
-  Cpu,
   UserPlus,
-  CalendarDays,
   Search,
   Sparkles,
   CheckCircle2,
@@ -41,9 +38,27 @@ const HR_NAV = [
   { label: 'Employees',   icon: <Users size={18} />,             to: ROUTES.HR.EMPLOYEES },
   { label: 'Departments', icon: <Building2 size={18} />,         to: ROUTES.HR.DEPARTMENTS },
   { label: 'Shifts',      icon: <Clock size={18} />,             to: ROUTES.HR.SHIFTS },
-  { label: 'Calendar',    icon: <CalendarDays size={18} />,      to: ROUTES.HR.SHIFT_CALENDAR },
   { label: 'Reports & Export', icon: <FileSpreadsheet size={18} />, to: ROUTES.HR.EXPORT },
-  { label: 'System & Killswitch', icon: <SlidersHorizontal size={18} />, to: ROUTES.ADMIN.SYSTEM_SETTINGS, adminOnly: true },
+  {
+    label: 'System & Killswitch',
+    icon: <SlidersHorizontal size={18} />,
+    to: ROUTES.ADMIN.SYSTEM_SETTINGS,
+    adminOnly: true,
+    children: [
+      {
+        label: 'System Settings & Mobile Killswitch',
+        to: ROUTES.ADMIN.SYSTEM_SETTINGS,
+      },
+      {
+        label: 'Security & Role Management',
+        to: ROUTES.ADMIN.USER_MANAGEMENT,
+      },
+      {
+        label: 'Factory Audit & Security Logs',
+        to: ROUTES.ADMIN.AUDIT_LOGS,
+      },
+    ],
+  },
 ];
 
 export default function DashboardPage() {
@@ -65,11 +80,12 @@ export default function DashboardPage() {
 
   // ── Quick Add Employee Modal State ──
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [formErrors, setFormErrors] = useState({});
   const [newEmployee, setNewEmployee] = useState({
     name: '',
     employee_code: `EMP-0${100 + employees.length + 1}`,
-    department_code: departments[0]?.department_code || 'PROD-LINE-A',
-    shift_id: shifts[0]?.shift_code || 'SH-01-MORN',
+    department_code: departments[0]?.department_code || 'FACTORY',
+    shift_id: shifts[0]?.shift_code || 'MORN',
     role: 'Assembly Technician',
     salary_type: 'Hourly',
     base_salary: '28.50',
@@ -88,7 +104,7 @@ export default function DashboardPage() {
   const absentOnly = 39;
   const lateAbsentCount = lateCount + absentOnly; // 53
   const presentRate = ((presentCount / totalEmployees) * 100).toFixed(1);
-  const activeShiftsCount = shifts.length || 4;
+  const activeShiftsCount = shifts.length || 3;
 
   // ── Department Breakdown Data ──
   const departmentBreakdown = useMemo(() => {
@@ -139,14 +155,24 @@ export default function DashboardPage() {
   // ── Handle Add Employee Submit ──
   function handleAddEmployeeSubmit(e) {
     e.preventDefault();
-    if (!newEmployee.name || !newEmployee.employee_code) {
-      notify.error('Please complete employee name and code.');
+    const errs = {};
+    if (!newEmployee.name.trim()) errs.name = 'Full Worker Name is required';
+    if (!newEmployee.employee_code.trim()) errs.employee_code = 'Employee Code is required';
+    if (!newEmployee.base_salary || isNaN(Number(newEmployee.base_salary)) || Number(newEmployee.base_salary) <= 0) {
+      errs.base_salary = 'Please enter a valid base compensation rate';
+    }
+
+    if (Object.keys(errs).length > 0) {
+      setFormErrors(errs);
+      notify.error('Please resolve the highlighted form errors.');
       return;
     }
 
+    setFormErrors({});
+
     addEmployee({
       ...newEmployee,
-      base_salary: parseFloat(newEmployee.base_salary) || 25.0,
+      base_salary: parseFloat(newEmployee.base_salary) || 28.50,
       email: `${newEmployee.name.toLowerCase().replace(/\s+/g, '.')}@factory.internal`,
     });
 
@@ -155,8 +181,8 @@ export default function DashboardPage() {
     setNewEmployee({
       name: '',
       employee_code: `EMP-0${100 + employees.length + 2}`,
-      department_code: departments[0]?.department_code || 'PROD-LINE-A',
-      shift_id: shifts[0]?.shift_code || 'SH-01-MORN',
+      department_code: departments[0]?.department_code || 'FACTORY',
+      shift_id: shifts[0]?.shift_code || 'MORN',
       role: 'Assembly Technician',
       salary_type: 'Hourly',
       base_salary: '28.50',
@@ -189,16 +215,7 @@ export default function DashboardPage() {
         {/* Dashboard Header */}
         <div className="dashboard__header">
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-              <span className="plant-tag">Factory Sector 4 · Plant Floor</span>
-              <span className="live-pill">
-                <span className="live-dot" /> LIVE SYNC
-              </span>
-            </div>
             <h1 className="page-title">Operations Command Center</h1>
-            <p className="page-subtitle">
-              Real-time workforce monitoring, shift overtime tracking, and hardware sync telemetry
-            </p>
           </div>
 
           <div className="dashboard__actions">
@@ -238,7 +255,7 @@ export default function DashboardPage() {
               className="btn btn--secondary"
               onClick={() => navigate(ROUTES.HR.SHIFTS)}
             >
-              <CalendarDays size={16} /> Assign Shift
+              <Clock size={16} /> Assign Shift
             </button>
             <button
               id="quick-export-report-btn"
@@ -298,18 +315,18 @@ export default function DashboardPage() {
             trendUp={true}
             variant="primary"
             badge={<Badge variant="info">24/7 Operations</Badge>}
-            subtitle="Shift Alpha, Beta & Gamma"
+            subtitle="Morning Shift, Evening Shift & General Shift"
             onClick={() => navigate(ROUTES.HR.SHIFTS)}
           />
         </div>
 
         {/* ── Main Analytics Section ── */}
         <div className="dashboard__middle-grid">
-          {/* Department Attendance Summary Container */}
+          {/* Department Attendance Summary Container (Full Width) */}
           <Card className="dashboard__shift-card">
             <div className="card-header-clean">
               <div>
-                <h3 className="section-title">🏢 Department Attendance Summary</h3>
+                <h3 className="section-title">Department Attendance Summary</h3>
                 <p className="section-desc">
                   Live headcount breakdown and presence rates across plant operational sectors
                 </p>
@@ -371,7 +388,7 @@ export default function DashboardPage() {
                         {dept.allow_mobile_punch ? (
                           <span style={{ color: 'var(--color-emerald)' }}>● Mobile GPS Allowed</span>
                         ) : (
-                          <span style={{ color: 'var(--color-text-muted)' }}>○ RFID Turnstile Only</span>
+                          <span style={{ color: 'var(--color-text-muted)' }}>○ Punch-In Only</span>
                         )}
                       </span>
                     </div>
@@ -380,103 +397,16 @@ export default function DashboardPage() {
               })}
             </div>
           </Card>
-
-          {/* Plant Hardware Status & Shift Telemetry */}
-          <Card className="dashboard__telemetry-card">
-            <div className="card-header-clean">
-              <div>
-                <h3 className="section-title">📡 Hardware & Shift Telemetry</h3>
-                <p className="section-desc">On-site turnstiles, biometric gates and active rosters</p>
-              </div>
-              <span className="badge badge--success">All Syncing</span>
-            </div>
-
-            {/* Shift Distribution Summary */}
-            <div style={{ marginBottom: 'var(--space-5)' }}>
-              <p style={{ fontSize: '12px', fontWeight: 600, color: 'var(--color-text-secondary)', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                Shift Floor Occupancy
-              </p>
-              <div className="shift-bars-list">
-                <div className="shift-bar-item">
-                  <div className="shift-bar-info">
-                    <span className="shift-bar-name">Shift Alpha (Morning 06:00 - 14:30)</span>
-                    <span className="shift-bar-metric">142 / 150 (94.6%)</span>
-                  </div>
-                  <div className="progress-bar-bg">
-                    <div className="progress-bar-fill progress-bar-fill--emerald" style={{ width: '94.6%' }} />
-                  </div>
-                </div>
-
-                <div className="shift-bar-item">
-                  <div className="shift-bar-info">
-                    <span className="shift-bar-name">Shift Beta (Evening 14:00 - 22:30)</span>
-                    <span className="shift-bar-metric">98 / 110 (89.0%)</span>
-                  </div>
-                  <div className="progress-bar-bg">
-                    <div className="progress-bar-fill progress-bar-fill--indigo" style={{ width: '89%' }} />
-                  </div>
-                </div>
-
-                <div className="shift-bar-item">
-                  <div className="shift-bar-info">
-                    <span className="shift-bar-name">Shift Gamma (Night Graveyard 22:00 - 06:30)</span>
-                    <span className="shift-bar-metric">49 / 60 (81.6%)</span>
-                  </div>
-                  <div className="progress-bar-bg">
-                    <div className="progress-bar-fill progress-bar-fill--amber" style={{ width: '81.6%' }} />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Telemetry Gate Status */}
-            <div>
-              <p style={{ fontSize: '12px', fontWeight: 600, color: 'var(--color-text-secondary)', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                Access Terminal Connectivity
-              </p>
-              <div className="telemetry-items">
-                <div className="telemetry-row">
-                  <div className="telemetry-name">
-                    <Cpu size={16} className="text-emerald" />
-                    <span>Main Gate Turnstiles (4x RFID)</span>
-                  </div>
-                  <span className="telemetry-val">0ms Latency · Online</span>
-                </div>
-
-                <div className="telemetry-row">
-                  <div className="telemetry-name">
-                    <Radio size={16} className="text-emerald" />
-                    <span>Bay A & Bay B Biometrics</span>
-                  </div>
-                  <span className="telemetry-val">12ms Sync · Online</span>
-                </div>
-
-                <div className="telemetry-row">
-                  <div className="telemetry-name">
-                    <Smartphone size={16} className={mobileKillswitchActive ? 'text-rose' : 'text-indigo'} />
-                    <span>GPS Geofence Validator</span>
-                  </div>
-                  <span className="telemetry-val">
-                    {mobileKillswitchActive ? 'Service Blocked' : 'Radius 150m OK'}
-                  </span>
-                </div>
-              </div>
-            </div>
-          </Card>
         </div>
 
         {/* ── Live Plant Floor Punch Stream ── */}
         <Card className="dashboard__feed-card" padding="none">
           <div className="card-header-clean" style={{ padding: 'var(--space-5) var(--space-6)', borderBottom: '1px solid var(--color-border-subtle)' }}>
             <div>
-              <h3 className="section-title">⚡ Live Plant Floor Punch Stream</h3>
+              <h3 className="section-title">Live Plant Floor Punch Stream</h3>
               <p className="section-desc">
-                Recent employee check-ins streaming live across RFID gates, Biometric turnstiles, and Mobile GPS
+                Recent employee check-in and attendance verification logs
               </p>
-            </div>
-            <div className="feed-actions">
-              <span className="feed-pulse" />
-              <span className="feed-status">Auto-Refreshing Stream</span>
             </div>
           </div>
 
@@ -566,7 +496,7 @@ export default function DashboardPage() {
 
                         {/* 2. Employee Code */}
                         <td className="dt__td">
-                          <code className="emp-code-pill">{chk.employee_code}</code>
+                          <span className="emp-code-text">{chk.employee_code}</span>
                         </td>
 
                         {/* 3. Timestamp */}
@@ -578,22 +508,13 @@ export default function DashboardPage() {
                         <td className="dt__td" style={{ fontSize: '13px', color: 'var(--color-text-primary)' }}>
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                             <Clock size={13} style={{ color: 'var(--color-primary-light)' }} />
-                            {chk.shift || 'Shift Alpha (Morning)'}
+                            {chk.shift || 'Morning Shift'}
                           </span>
                         </td>
 
                         {/* 5. Punch Source */}
                         <td className="dt__td">
-                          <div className="source-pill">
-                            {chk.source.includes('RFID') ? (
-                              <Radio size={14} className="text-emerald" />
-                            ) : chk.source.includes('Biometric') ? (
-                              <Cpu size={14} className="text-indigo" />
-                            ) : (
-                              <Smartphone size={14} className="text-cyan" />
-                            )}
-                            <span>{chk.source}</span>
-                          </div>
+                          <span className="punch-source-text">{chk.source}</span>
                         </td>
 
                         {/* 6. Terminal / Gate */}
@@ -631,15 +552,21 @@ export default function DashboardPage() {
         {/* ── Quick Add Employee Modal ── */}
         <Modal
           isOpen={isAddModalOpen}
-          onClose={() => setIsAddModalOpen(false)}
+          onClose={() => {
+            setIsAddModalOpen(false);
+            setFormErrors({});
+          }}
           title="Quick Add Factory Employee"
           size="md"
           footer={
             <>
               <button
                 type="button"
-                className="btn btn--ghost"
-                onClick={() => setIsAddModalOpen(false)}
+                className="btn btn--secondary"
+                onClick={() => {
+                  setIsAddModalOpen(false);
+                  setFormErrors({});
+                }}
               >
                 Cancel
               </button>
@@ -654,27 +581,35 @@ export default function DashboardPage() {
             </>
           }
         >
-          <form onSubmit={handleAddEmployeeSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-4)' }}>
+          <form onSubmit={handleAddEmployeeSubmit} className="quick-add-form" noValidate>
+            <div className="quick-add-form__row">
               <FormInput
                 id="modal-emp-name"
                 label="Full Worker Name"
                 placeholder="e.g. Samuel Green"
                 value={newEmployee.name}
-                onChange={(e) => setNewEmployee({ ...newEmployee, name: e.target.value })}
+                error={formErrors.name}
+                onChange={(e) => {
+                  setNewEmployee({ ...newEmployee, name: e.target.value });
+                  if (formErrors.name) setFormErrors((p) => ({ ...p, name: null }));
+                }}
                 required
               />
               <FormInput
                 id="modal-emp-code"
                 label="Employee Code"
-                placeholder="EMP-XXXX"
+                placeholder="e.g. EMP-0113"
                 value={newEmployee.employee_code}
-                onChange={(e) => setNewEmployee({ ...newEmployee, employee_code: e.target.value })}
+                error={formErrors.employee_code}
+                onChange={(e) => {
+                  setNewEmployee({ ...newEmployee, employee_code: e.target.value });
+                  if (formErrors.employee_code) setFormErrors((p) => ({ ...p, employee_code: null }));
+                }}
                 required
               />
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-4)' }}>
+            <div className="quick-add-form__row">
               <FormSelect
                 id="modal-emp-dept"
                 label="Department Sector"
@@ -684,6 +619,7 @@ export default function DashboardPage() {
                   value: d.department_code,
                   label: `${d.name} (${d.department_code})`,
                 }))}
+                required
               />
               <FormSelect
                 id="modal-emp-shift"
@@ -692,12 +628,13 @@ export default function DashboardPage() {
                 onChange={(e) => setNewEmployee({ ...newEmployee, shift_id: e.target.value })}
                 options={shifts.map((s) => ({
                   value: s.shift_code,
-                  label: `${s.name} (${s.startTime} - ${s.endTime})`,
+                  label: `${s.name} (${s.startTime} – ${s.endTime})`,
                 }))}
+                required
               />
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-4)' }}>
+            <div className="quick-add-form__row">
               <FormInput
                 id="modal-emp-role"
                 label="Plant Role"
@@ -717,15 +654,30 @@ export default function DashboardPage() {
               />
             </div>
 
-            <FormInput
-              id="modal-emp-salary"
-              label="Base Compensation Rate"
-              placeholder="e.g. 28.50"
-              type="number"
-              step="0.5"
-              value={newEmployee.base_salary}
-              onChange={(e) => setNewEmployee({ ...newEmployee, base_salary: e.target.value })}
-            />
+            <div className="quick-add-form__row">
+              <FormInput
+                id="modal-emp-salary"
+                label="Base Compensation Rate"
+                placeholder="e.g. 28.50"
+                type="number"
+                step="0.5"
+                value={newEmployee.base_salary}
+                error={formErrors.base_salary}
+                onChange={(e) => {
+                  setNewEmployee({ ...newEmployee, base_salary: e.target.value });
+                  if (formErrors.base_salary) setFormErrors((p) => ({ ...p, base_salary: null }));
+                }}
+                required
+              />
+              <FormInput
+                id="modal-emp-phone"
+                label="Contact Phone"
+                placeholder="e.g. +1 555-0199"
+                type="tel"
+                value={newEmployee.phone}
+                onChange={(e) => setNewEmployee({ ...newEmployee, phone: e.target.value })}
+              />
+            </div>
           </form>
         </Modal>
       </div>

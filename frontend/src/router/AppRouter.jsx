@@ -25,7 +25,6 @@ import DepartmentListPage    from '@pages/hr/departments/DepartmentListPage';
 import DepartmentFormPage    from '@pages/hr/departments/DepartmentFormPage';
 import ShiftListPage         from '@pages/hr/shifts/ShiftListPage';
 import ShiftAssignPage       from '@pages/hr/shifts/ShiftAssignPage';
-import ShiftCalendarPage     from '@pages/hr/shifts/ShiftCalendarPage';
 import ExportPage            from '@pages/hr/export/ExportPage';
 
 // Admin module
@@ -76,7 +75,7 @@ const router = createBrowserRouter([
               { path: ROUTES.HR.DEPARTMENTS,           element: <DepartmentListPage /> },
               { path: ROUTES.HR.DEPARTMENT_FORM,       element: <DepartmentFormPage /> },
               { path: ROUTES.HR.SHIFTS,                element: <ShiftListPage /> },
-              { path: ROUTES.HR.SHIFT_CALENDAR,        element: <ShiftCalendarPage /> },
+              { path: '/hr/shifts/calendar',           element: <Navigate to={ROUTES.HR.SHIFTS} replace /> },
               { path: ROUTES.HR.SHIFT_ASSIGN,          element: <ShiftAssignPage /> },
               { path: ROUTES.HR.EXPORT,                element: <ExportPage /> },
             ],

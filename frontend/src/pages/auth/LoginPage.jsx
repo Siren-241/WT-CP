@@ -7,6 +7,7 @@ import { ROUTES } from '@router/routes';
 import { ROLES } from '@config/roles';
 import FormInput from '@components/forms/FormInput';
 import Spinner from '@components/feedback/Spinner';
+import { Building2 } from 'lucide-react';
 import './LoginPage.css';
 
 export default function LoginPage() {
@@ -62,7 +63,9 @@ export default function LoginPage() {
       <div className="login-card animate-fade-in">
         {/* Logo */}
         <div className="login-card__logo">
-          <span className="login-card__logo-icon">⚡</span>
+          <span className="login-card__logo-icon">
+            <Building2 size={20} />
+          </span>
           <span className="login-card__logo-text">HR Dashboard</span>
         </div>
 
@@ -104,21 +107,21 @@ export default function LoginPage() {
           </button>
 
           <div className="login-card__demo">
-            <p className="login-card__demo-title">⚡ Quick Demo Login (Offline / Testing):</p>
+            <p className="login-card__demo-title">Quick Demo Login (Offline / Testing):</p>
             <div className="login-card__demo-buttons">
               <button
                 type="button"
                 className="btn btn--secondary btn--sm"
                 onClick={() => setForm({ email: 'hr@company.com', password: 'password123' })}
               >
-                👥 HR Manager (hr@company.com)
+                HR Manager (hr@company.com)
               </button>
               <button
                 type="button"
                 className="btn btn--secondary btn--sm"
                 onClick={() => setForm({ email: 'admin@company.com', password: 'password123' })}
               >
-                ⚙️ Super Admin (admin@company.com)
+                Super Admin (admin@company.com)
               </button>
             </div>
           </div>

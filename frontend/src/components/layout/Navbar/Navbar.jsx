@@ -8,7 +8,7 @@ import './Navbar.css';
 const ROUTE_TITLES = {
   '/dashboard':            'Plant Floor Operations Dashboard',
   '/hr/employees':         'Employee Master Management',
-  '/hr/departments':       'Department & Mobile Access Config',
+  '/hr/departments':       'Department Master Registry',
   '/hr/shifts':            'Shift Management & Workforce Assignment',
   '/hr/export':            'Attendance Log & Payroll Export',
   '/admin/settings':       'System Settings & Mobile Killswitch',

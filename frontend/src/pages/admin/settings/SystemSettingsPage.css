@@ -176,3 +176,56 @@ input:checked + .slider--lg:before {
   flex-direction: column;
   padding-top: var(--space-2);
 }
+
+.geofence-radius-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: 8px;
+}
+
+.geofence-radius-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.geofence-radius-input input {
+  width: 96px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  text-align: right;
+}
+
+.geofence-radius-input input:focus {
+  outline: none;
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 2px var(--color-primary-glow);
+}
+
+.geofence-radius-input input[aria-invalid="true"] {
+  border-color: #f43f5e;
+}
+
+.geofence-radius-error {
+  margin-top: 6px;
+  color: #f43f5e;
+  font-size: var(--text-xs);
+}
+
+@media (max-width: 480px) {
+  .geofence-radius-header {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+}

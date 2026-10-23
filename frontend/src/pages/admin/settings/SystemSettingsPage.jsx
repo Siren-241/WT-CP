@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Card from '@components/common/Card';
 import FormInput from '@components/forms/FormInput';
 import { useAttendanceSystem } from '@context/AttendanceSystemContext';
@@ -14,6 +14,8 @@ import {
 import './SystemSettingsPage.css';
 
 export default function SystemSettingsPage() {
+  const MIN_GEOFENCE_RADIUS = 50;
+  const MAX_GEOFENCE_RADIUS = 1000;
   const { notify } = useNotification();
   const {
     mobileKillswitchActive,
@@ -23,10 +25,16 @@ export default function SystemSettingsPage() {
   } = useAttendanceSystem();
 
   const [saving, setSaving] = useState(false);
+  const [radiusInput, setRadiusInput] = useState(String(geofenceRadius));
+  const [radiusError, setRadiusError] = useState('');
   const [settings, setSettings] = useState({
     factoryName: 'AutoTech Precision Manufacturing - Plant 04',
     plantCoordinates: '18.5204° N, 73.8567° E',
   });
+
+  useEffect(() => {
+    setRadiusInput(String(geofenceRadius));
+  }, [geofenceRadius]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -38,11 +46,47 @@ export default function SystemSettingsPage() {
 
   const handleSave = (e) => {
     e.preventDefault();
+    const radius = Number(radiusInput);
+    if (
+      radiusInput.trim() === '' ||
+      !Number.isInteger(radius) ||
+      radius < MIN_GEOFENCE_RADIUS ||
+      radius > MAX_GEOFENCE_RADIUS
+    ) {
+      setRadiusError(`Enter a whole number between ${MIN_GEOFENCE_RADIUS} and ${MAX_GEOFENCE_RADIUS} meters.`);
+      return;
+    }
+
+    setRadiusError('');
+    setGeofenceRadius(radius);
     setSaving(true);
     setTimeout(() => {
       setSaving(false);
       notify.success('Factory location and perimeter configuration updated.');
     }, 500);
+  };
+
+  const handleRadiusInputChange = (e) => {
+    const { value } = e.target;
+    setRadiusInput(value);
+
+    if (value.trim() === '') {
+      setRadiusError('');
+      return;
+    }
+
+    const radius = Number(value);
+    if (Number.isInteger(radius) && radius >= MIN_GEOFENCE_RADIUS && radius <= MAX_GEOFENCE_RADIUS) {
+      setGeofenceRadius(radius);
+      setRadiusError('');
+    } else {
+      setRadiusError(`Enter a whole number between ${MIN_GEOFENCE_RADIUS} and ${MAX_GEOFENCE_RADIUS} meters.`);
+    }
+  };
+
+  const handleRadiusSliderChange = (e) => {
+    setGeofenceRadius(Number(e.target.value));
+    setRadiusError('');
   };
 
   return (
@@ -141,19 +185,39 @@ export default function SystemSettingsPage() {
           </div>
 
           <div className="geofence-slider-container">
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
+            <div className="geofence-radius-header">
               <label className="form-label" style={{ marginBottom: 0 }}>Geofence Allowed Radius</label>
-              <span className="font-mono text-indigo font-bold">{geofenceRadius} meters</span>
+              <div className="geofence-radius-input">
+                <input
+                  id="geofence-radius"
+                  name="geofenceRadius"
+                  type="number"
+                  min={MIN_GEOFENCE_RADIUS}
+                  max={MAX_GEOFENCE_RADIUS}
+                  step="1"
+                  inputMode="numeric"
+                  value={radiusInput}
+                  onChange={handleRadiusInputChange}
+                  aria-describedby={radiusError ? 'geofence-radius-error' : undefined}
+                  aria-invalid={Boolean(radiusError)}
+                />
+                <span>meters</span>
+              </div>
             </div>
             <input
               type="range"
-              min="50"
-              max="1000"
+              min={MIN_GEOFENCE_RADIUS}
+              max={MAX_GEOFENCE_RADIUS}
               step="25"
               value={geofenceRadius}
-              onChange={(e) => setGeofenceRadius(Number(e.target.value))}
-              style={{ width: '100%', accentColor: 'var(--color-primary)' }}
+              onChange={handleRadiusSliderChange}
+              aria-label="Geofence allowed radius"
             />
+            {radiusError && (
+              <span id="geofence-radius-error" className="geofence-radius-error" role="alert">
+                {radiusError}
+              </span>
+            )}
             <small style={{ color: 'var(--color-text-muted)', fontSize: '12px', display: 'block', marginTop: '6px' }}>
               Specifies the maximum distance (within {geofenceRadius}m) from plant reference coordinates permitted for mobile GPS attendance punches.
             </small>

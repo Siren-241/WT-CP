@@ -1,14 +1,14 @@
 /**
  * Factory Configuration — Single Source of Truth
  * 
- * Enforces the exact 3 factory shifts and 3 factory departments across the application.
+ * Provides the initial factory shifts and departments used across the application.
  */
 
-// ── EXACT THREE DEPARTMENTS ──────────────────────────────────────────
+// ── FACTORY DEPARTMENTS ──────────────────────────────────────────────
 export const FACTORY_DEPARTMENTS = [
   {
     id: 'dept-hr',
-    department_code: 'HR',
+    department_code: 'HR001',
     name: 'HR Department',
     manager: 'Sarah Miller',
     location: 'Admin Building - Floor 2',
@@ -18,7 +18,7 @@ export const FACTORY_DEPARTMENTS = [
   },
   {
     id: 'dept-it',
-    department_code: 'IT',
+    department_code: 'IT001',
     name: 'IT Department',
     manager: 'Alex Johnson',
     location: 'Tech Hub - Bay 3',
@@ -28,7 +28,7 @@ export const FACTORY_DEPARTMENTS = [
   },
   {
     id: 'dept-factory',
-    department_code: 'FACTORY',
+    department_code: 'FA001',
     name: 'Factory Department',
     manager: 'Marcus Brody',
     location: 'Main Plant Floor - Sector A-D',
@@ -39,7 +39,7 @@ export const FACTORY_DEPARTMENTS = [
 ];
 
 // Valid department codes set for validation
-export const VALID_DEPARTMENT_CODES = ['HR', 'IT', 'FACTORY'];
+export const VALID_DEPARTMENT_CODES = ['HR001', 'IT001', 'FA001'];
 
 // Department select options
 export const DEPARTMENT_OPTIONS = [
@@ -48,7 +48,7 @@ export const DEPARTMENT_OPTIONS = [
   { value: 'FACTORY', label: 'Factory Department' },
 ];
 
-// ── EXACT THREE SHIFTS ───────────────────────────────────────────────
+// ── INITIAL FACTORY SHIFTS ───────────────────────────────────────────
 export const FACTORY_SHIFTS = [
   {
     id: 'shift-morning',
@@ -97,7 +97,7 @@ export const FACTORY_SHIFTS = [
   },
 ];
 
-// Valid shift codes set for validation
+// Initial shift codes used by the default configuration
 export const VALID_SHIFT_CODES = ['MORN', 'EVE', 'GEN'];
 
 // Shift select options
@@ -115,11 +115,12 @@ export function normalizeDepartmentCode(deptInput) {
   if (!deptInput) return 'FACTORY';
   const val = String(deptInput).trim().toUpperCase();
 
-  if (val === 'HR' || val.includes('HUMAN') || val.includes('HR-ADMIN') || val.includes('HR-SAFE')) {
+  if (val === 'HR' || val.startsWith('HR') || val.includes('HUMAN') || val.includes('HR-ADMIN') || val.includes('HR-SAFE')) {
     return 'HR';
   }
   if (
     val === 'IT' ||
+    val.startsWith('IT') ||
     val.includes('TECH') ||
     val.includes('MAINT') ||
     val.includes('ENGINEERING') ||
@@ -127,8 +128,38 @@ export function normalizeDepartmentCode(deptInput) {
   ) {
     return 'IT';
   }
+  if (val === 'FA' || val.startsWith('FA')) {
+    return 'FACTORY';
+  }
   // All other production, logistics, QA, assembly belong to Factory Department
   return 'FACTORY';
+}
+
+export function getDepartmentPrefix(departmentInput) {
+  const cleanedName = String(departmentInput || '')
+    .toUpperCase()
+    .replace(/[^A-Z]/g, '');
+  if (cleanedName.startsWith('HR') || cleanedName.includes('HUMANRESOURCES')) return 'HR';
+  if (cleanedName.startsWith('IT') || cleanedName.includes('INFORMATIONTECHNOLOGY')) return 'IT';
+  if (cleanedName.startsWith('FA') || cleanedName.includes('FACTORY')) return 'FA';
+  return cleanedName.slice(0, 2) || 'DE';
+}
+
+export function generateDepartmentCode(departmentName, existingDepartments = []) {
+  const prefix = getDepartmentPrefix(departmentName);
+  const highest = existingDepartments.reduce((max, department) => {
+    const match = String(department.department_code || department.code || '')
+      .toUpperCase()
+      .match(new RegExp(`^${prefix}(\\d{3})$`));
+    return match ? Math.max(max, Number(match[1])) : max;
+  }, 0);
+  return `${prefix}${String(highest + 1).padStart(3, '0')}`;
+}
+
+export function getNextDepartmentEmployeeCode(departmentInput, employees = []) {
+  return generateDepartmentCode(departmentInput, employees.map((employee) => ({
+    department_code: employee.department_code,
+  })));
 }
 
 /**
@@ -136,20 +167,19 @@ export function normalizeDepartmentCode(deptInput) {
  */
 export function getDepartmentName(deptCode) {
   const code = normalizeDepartmentCode(deptCode);
-  const found = FACTORY_DEPARTMENTS.find((d) => d.department_code === code);
+  const found = FACTORY_DEPARTMENTS.find((d) => normalizeDepartmentCode(d.department_code) === code);
   return found ? found.name : 'Factory Department';
 }
 
 /**
- * Normalizes any legacy or arbitrary shift input into one of the 3 valid codes:
- * 'MORN', 'EVE', or 'GEN'
+ * Normalizes known legacy shift values while preserving custom shift codes.
  */
 export function normalizeShiftCode(shiftInput) {
   if (!shiftInput) return 'MORN';
   const val = String(shiftInput).trim().toUpperCase();
 
   if (val === 'MORN' || val.includes('MORN') || val.includes('SH-01') || val.includes('ALPHA')) {
-    return 'MORN';
+    return val;
   }
   if (val === 'EVE' || val.includes('EVE') || val.includes('SH-02') || val.includes('BETA')) {
     return 'EVE';

@@ -5,7 +5,6 @@ import Card from '@components/common/Card';
 import Modal from '@components/feedback/Modal';
 import Badge from '@components/common/Badge';
 import Avatar from '@components/common/Avatar';
-import shiftService from '@api/shiftService';
 import {
   FACTORY_SHIFTS,
   normalizeShiftCode,
@@ -15,18 +14,12 @@ import {
 } from '@config/factoryConfig';
 import {
   Clock,
-  Users,
-  Sun,
-  Sunset,
   Building2,
   Edit2,
   UserPlus,
   Search,
   Filter,
-  CheckCircle2,
   AlertCircle,
-  Coffee,
-  Zap,
   ArrowRightLeft,
   CheckSquare,
   Square,
@@ -38,16 +31,29 @@ export default function ShiftListPage() {
   const {
     shifts,
     employees,
+    addShift,
     updateShiftTiming,
     assignEmployeesToShift,
     reassignEmployeeShift,
-    departments,
   } = useAttendanceSystem();
 
   // Search & Filters for Roster Table
   const [search, setSearch] = useState('');
   const [deptFilter, setDeptFilter] = useState('');
   const [shiftFilter, setShiftFilter] = useState('');
+
+  // ── Modal 1: Add Shift ──
+  const [isAddShiftModalOpen, setIsAddShiftModalOpen] = useState(false);
+  const [addShiftForm, setAddShiftForm] = useState({
+    name: '',
+    shift_code: '',
+    startTime: '',
+    endTime: '',
+    breakDurationMins: '',
+    overtimeBufferMins: '',
+  });
+  const [addShiftErrors, setAddShiftErrors] = useState({});
+  const [isSavingAddShift, setIsSavingAddShift] = useState(false);
 
   // ── Modal 1: Edit Shift Timings ──
   const [isTimingModalOpen, setIsTimingModalOpen] = useState(false);
@@ -70,6 +76,61 @@ export default function ShiftListPage() {
   const [assignSearch, setAssignSearch] = useState('');
   const [selectedEmployees, setSelectedEmployees] = useState(new Set());
   const [isSavingAssign, setIsSavingAssign] = useState(false);
+
+  const resetAddShiftForm = () => {
+    setAddShiftForm({
+      name: '',
+      shift_code: '',
+      startTime: '',
+      endTime: '',
+      breakDurationMins: '',
+      overtimeBufferMins: '',
+    });
+    setAddShiftErrors({});
+  };
+
+  const validateShiftForm = (form, checkCode = false) => {
+    const errors = {};
+    if (!form.name.trim()) errors.name = 'Shift name is required';
+    if (!form.shift_code.trim()) errors.shift_code = 'Shift code is required';
+    if (checkCode && shifts.some((shift) => shift.shift_code.toLowerCase() === form.shift_code.trim().toLowerCase())) {
+      errors.shift_code = 'A shift with this code already exists';
+    }
+    const timingValidation = validateShiftTimings(form.startTime, form.endTime);
+    if (!timingValidation.valid) errors.general = timingValidation.error;
+    if (form.breakDurationMins === '' || !Number.isFinite(Number(form.breakDurationMins)) || Number(form.breakDurationMins) < 0) {
+      errors.breakDurationMins = 'Break duration is required';
+    }
+    if (form.overtimeBufferMins === '' || !Number.isFinite(Number(form.overtimeBufferMins)) || Number(form.overtimeBufferMins) < 0) {
+      errors.overtimeBufferMins = 'Overtime grace buffer is required';
+    }
+    return errors;
+  };
+
+  const handleAddShift = (e) => {
+    e.preventDefault();
+    const errors = validateShiftForm(addShiftForm, true);
+    if (Object.keys(errors).length > 0) {
+      setAddShiftErrors(errors);
+      return;
+    }
+
+    setIsSavingAddShift(true);
+    try {
+      addShift({
+        ...addShiftForm,
+        shift_code: addShiftForm.shift_code.trim().toUpperCase(),
+      });
+      notify.success(`${addShiftForm.name.trim()} was added to the shift list.`);
+      setIsAddShiftModalOpen(false);
+      resetAddShiftForm();
+    } catch (err) {
+      setAddShiftErrors({ general: err.message || 'Failed to add shift' });
+      notify.error(err.message || 'Failed to add shift');
+    } finally {
+      setIsSavingAddShift(false);
+    }
+  };
 
   // Quick Open Timing Modal for a specific shift
   const openTimingModal = (shiftObj) => {
@@ -106,14 +167,21 @@ export default function ShiftListPage() {
   const handleSaveTimings = async (e) => {
     e.preventDefault();
     const validation = validateShiftTimings(timingForm.startTime, timingForm.endTime);
-    if (!validation.valid) {
-      setTimingErrors({ general: validation.error });
+    const errors = {};
+    if (!validation.valid) errors.general = validation.error;
+    if (timingForm.breakDurationMins === '' || !Number.isFinite(Number(timingForm.breakDurationMins)) || Number(timingForm.breakDurationMins) < 0) {
+      errors.breakDurationMins = 'Break duration is required';
+    }
+    if (timingForm.overtimeBufferMins === '' || !Number.isFinite(Number(timingForm.overtimeBufferMins)) || Number(timingForm.overtimeBufferMins) < 0) {
+      errors.overtimeBufferMins = 'Overtime grace buffer is required';
+    }
+    if (Object.keys(errors).length > 0) {
+      setTimingErrors(errors);
       return;
     }
 
     setIsSavingTiming(true);
     try {
-      // 1. Update in context / localStorage
       updateShiftTiming(timingForm.shift_code, {
         startTime: timingForm.startTime,
         endTime: timingForm.endTime,
@@ -121,20 +189,6 @@ export default function ShiftListPage() {
         overtimeBufferMins: timingForm.overtimeBufferMins,
         maxOtHours: timingForm.maxOtHours,
       });
-
-      // 2. Persist to backend mock adapter
-      const targetShiftObj = shifts.find(
-        (s) => s.shift_code === timingForm.shift_code || s.id === timingForm.shift_code
-      );
-      if (targetShiftObj?.id) {
-        await shiftService.updateShift(targetShiftObj.id, {
-          startTime: timingForm.startTime,
-          endTime: timingForm.endTime,
-          breakDurationMins: Number(timingForm.breakDurationMins),
-          overtimeBufferMins: Number(timingForm.overtimeBufferMins),
-          maxOtHours: Number(timingForm.maxOtHours),
-        });
-      }
 
       notify.success(
         `${timingForm.name} timings updated to ${timingForm.startTime} – ${timingForm.endTime}`
@@ -157,14 +211,8 @@ export default function ShiftListPage() {
       const targetCode = normalizeShiftCode(assignTargetShift);
       const employeeIds = [...selectedEmployees];
 
-      // 1. Update in context / localStorage
       assignEmployeesToShift(targetCode, employeeIds);
-
-      // 2. Persist to backend mock adapter
       const targetShiftObj = shifts.find((s) => s.shift_code === targetCode);
-      if (targetShiftObj?.id) {
-        await shiftService.assignShift(targetShiftObj.id, employeeIds);
-      }
 
       notify.success(
         `Updated assignments: ${employeeIds.length} employee(s) assigned to ${targetShiftObj?.name || targetCode}.`
@@ -256,16 +304,7 @@ export default function ShiftListPage() {
 
   // Helper icons per shift
   const getShiftIcon = (code) => {
-    switch (code) {
-      case 'MORN':
-        return <Sun size={20} />;
-      case 'EVE':
-        return <Sunset size={20} />;
-      case 'GEN':
-        return <Building2 size={20} />;
-      default:
-        return <Clock size={20} />;
-    }
+    return <Clock size={20} aria-label={`${code} shift`} />;
   };
 
   return (
@@ -275,6 +314,16 @@ export default function ShiftListPage() {
         <h1 className="page-title">Shift Management</h1>
 
         <div className="shift-page__header-actions">
+          <button
+            id="open-add-shift-btn"
+            className="btn btn--primary"
+            onClick={() => {
+              resetAddShiftForm();
+              setIsAddShiftModalOpen(true);
+            }}
+          >
+            <span aria-hidden="true">+</span> Add Shift
+          </button>
           <button
             id="open-timing-settings-btn"
             className="btn btn--secondary"
@@ -292,21 +341,7 @@ export default function ShiftListPage() {
         </div>
       </div>
 
-      {/* ── Policy Banner ── */}
-      <div className="ot-info-callout" style={{ borderLeft: '4px solid var(--color-indigo-500)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <Clock size={16} className="text-indigo" />
-          <span style={{ fontWeight: 600, color: 'var(--color-text-primary)' }}>
-            Plant Shift Policy & Department Coverage
-          </span>
-        </div>
-        <p>
-          Factory operations are structured strictly around <strong>Morning Shift (06:00 – 14:00)</strong>,{' '}
-          <strong>Evening Shift (14:00 – 22:00)</strong>, and <strong>General Shift (09:00 – 18:00)</strong> across the three factory departments (HR, IT, and Factory). Authorized administrators can adjust shift timings, which immediately propagate to the attendance engine.
-        </p>
-      </div>
-
-      {/* ── 1. THREE SHIFT SUMMARY CARDS ── */}
+      {/* ── SHIFT SUMMARY CARDS ── */}
       <div className="shift-summary-grid">
         {shifts.map((shift) => {
           const code = normalizeShiftCode(shift.shift_code || shift.id);
@@ -418,9 +453,9 @@ export default function ShiftListPage() {
               onChange={(e) => setShiftFilter(e.target.value)}
             >
               <option value="">All Shifts</option>
-              <option value="MORN">Morning Shift</option>
-              <option value="EVE">Evening Shift</option>
-              <option value="GEN">General Shift</option>
+              {shifts.map((shift) => (
+                <option key={shift.shift_code} value={shift.shift_code}>{shift.name}</option>
+              ))}
             </select>
           </div>
         </div>
@@ -457,20 +492,6 @@ export default function ShiftListPage() {
                   const empDept = normalizeDepartmentCode(emp.department_code || emp.department);
                   const empShift = normalizeShiftCode(emp.shift_id);
                   const shiftObj = shifts.find((s) => s.shift_code === empShift) || FACTORY_SHIFTS[0];
-
-                  const pillClass =
-                    empShift === 'MORN'
-                      ? 'shift-pill--morning'
-                      : empShift === 'EVE'
-                      ? 'shift-pill--evening'
-                      : 'shift-pill--general';
-
-                  const deptClass =
-                    empDept === 'HR'
-                      ? 'dept-pill--hr'
-                      : empDept === 'IT'
-                      ? 'dept-pill--it'
-                      : 'dept-pill--factory';
 
                   return (
                     <tr key={emp.id} className="dt__row">
@@ -516,9 +537,11 @@ export default function ShiftListPage() {
                           value={empShift}
                           onChange={(e) => handleInlineReassign(emp.id, e.target.value)}
                         >
-                          <option value="MORN">Morning (06:00 - 14:00)</option>
-                          <option value="EVE">Evening (14:00 - 22:00)</option>
-                          <option value="GEN">General (09:00 - 18:00)</option>
+                          {shifts.map((shift) => (
+                            <option key={shift.shift_code} value={shift.shift_code}>
+                              {shift.name} ({shift.startTime} - {shift.endTime})
+                            </option>
+                          ))}
                         </select>
                       </td>
 
@@ -556,7 +579,60 @@ export default function ShiftListPage() {
         </div>
       </Card>
 
-      {/* ── MODAL 1: EDIT SHIFT TIMINGS ── */}
+      {/* ── MODAL 1: ADD SHIFT ── */}
+      <Modal
+        isOpen={isAddShiftModalOpen}
+        onClose={() => setIsAddShiftModalOpen(false)}
+        title="Add Shift"
+        size="md"
+        footer={
+          <>
+            <button type="button" className="btn btn--secondary" onClick={() => setIsAddShiftModalOpen(false)}>
+              Cancel
+            </button>
+            <button type="submit" form="add-shift-form" className="btn btn--primary" disabled={isSavingAddShift}>
+              {isSavingAddShift ? 'Saving...' : 'Save Shift'}
+            </button>
+          </>
+        }
+      >
+        <form id="add-shift-form" onSubmit={handleAddShift} className="modal-emp-form">
+          {addShiftErrors.general && <div className="shift-form-error"><AlertCircle size={16} />{addShiftErrors.general}</div>}
+          <div className="form-row-2">
+            <div>
+              <label className="form-label">Shift Name <span className="text-rose">*</span></label>
+              <input className="form-input" value={addShiftForm.name} onChange={(e) => setAddShiftForm((p) => ({ ...p, name: e.target.value }))} required />
+            </div>
+            <div>
+              <label className="form-label">Shift Code <span className="text-rose">*</span></label>
+              <input className="form-input font-mono" value={addShiftForm.shift_code} onChange={(e) => setAddShiftForm((p) => ({ ...p, shift_code: e.target.value }))} required />
+              {addShiftErrors.shift_code && <span className="shift-form-field-error">{addShiftErrors.shift_code}</span>}
+            </div>
+          </div>
+          <div className="form-row-2">
+            <div>
+              <label className="form-label">Start Time <span className="text-rose">*</span></label>
+              <input type="time" className="form-input font-mono" value={addShiftForm.startTime} onChange={(e) => setAddShiftForm((p) => ({ ...p, startTime: e.target.value }))} required />
+            </div>
+            <div>
+              <label className="form-label">End Time <span className="text-rose">*</span></label>
+              <input type="time" className="form-input font-mono" value={addShiftForm.endTime} onChange={(e) => setAddShiftForm((p) => ({ ...p, endTime: e.target.value }))} required />
+            </div>
+          </div>
+          <div className="form-row-2">
+            <div>
+              <label className="form-label">Break Duration (minutes) <span className="text-rose">*</span></label>
+              <input type="number" min="0" className="form-input font-mono" value={addShiftForm.breakDurationMins} onChange={(e) => setAddShiftForm((p) => ({ ...p, breakDurationMins: e.target.value }))} required />
+            </div>
+            <div>
+              <label className="form-label">Overtime Grace Buffer (minutes) <span className="text-rose">*</span></label>
+              <input type="number" min="0" className="form-input font-mono" value={addShiftForm.overtimeBufferMins} onChange={(e) => setAddShiftForm((p) => ({ ...p, overtimeBufferMins: e.target.value }))} required />
+            </div>
+          </div>
+        </form>
+      </Modal>
+
+      {/* ── MODAL 2: EDIT SHIFT TIMINGS ── */}
       <Modal
         isOpen={isTimingModalOpen}
         onClose={() => setIsTimingModalOpen(false)}
@@ -627,9 +703,9 @@ export default function ShiftListPage() {
                   setTimingErrors({});
                 }}
               >
-                <option value="MORN">Morning Shift</option>
-                <option value="EVE">Evening Shift</option>
-                <option value="GEN">General Shift</option>
+                {shifts.map((shift) => (
+                  <option key={shift.shift_code} value={shift.shift_code}>{shift.name}</option>
+                ))}
               </select>
             </div>
 
@@ -674,7 +750,7 @@ export default function ShiftListPage() {
 
           <div className="form-row-2">
             <div>
-              <label className="form-label">Break Duration (Minutes)</label>
+              <label className="form-label">Break Duration (Minutes) <span className="text-rose">*</span></label>
               <input
                 type="number"
                 min="0"
@@ -682,11 +758,12 @@ export default function ShiftListPage() {
                 className="form-input font-mono"
                 value={timingForm.breakDurationMins}
                 onChange={(e) => setTimingForm((p) => ({ ...p, breakDurationMins: e.target.value }))}
+                required
               />
             </div>
 
             <div>
-              <label className="form-label">Overtime Grace Buffer (Mins)</label>
+              <label className="form-label">Overtime Grace Buffer (Mins) <span className="text-rose">*</span></label>
               <input
                 type="number"
                 min="0"
@@ -694,6 +771,7 @@ export default function ShiftListPage() {
                 className="form-input font-mono"
                 value={timingForm.overtimeBufferMins}
                 onChange={(e) => setTimingForm((p) => ({ ...p, overtimeBufferMins: e.target.value }))}
+                required
               />
             </div>
           </div>
@@ -713,7 +791,7 @@ export default function ShiftListPage() {
         </form>
       </Modal>
 
-      {/* ── MODAL 2: BULK ASSIGN EMPLOYEES TO SHIFT ── */}
+      {/* ── MODAL 3: BULK ASSIGN EMPLOYEES TO SHIFT ── */}
       <Modal
         isOpen={isAssignModalOpen}
         onClose={() => setIsAssignModalOpen(false)}
@@ -764,9 +842,11 @@ export default function ShiftListPage() {
                 setSelectedEmployees(current);
               }}
             >
-              <option value="MORN">Morning Shift (06:00 – 14:00)</option>
-              <option value="EVE">Evening Shift (14:00 – 22:00)</option>
-              <option value="GEN">General Shift (09:00 – 18:00)</option>
+              {shifts.map((shift) => (
+                <option key={shift.shift_code} value={shift.shift_code}>
+                  {shift.name} ({shift.startTime} – {shift.endTime})
+                </option>
+              ))}
             </select>
           </div>
 

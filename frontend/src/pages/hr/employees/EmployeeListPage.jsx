@@ -1,6 +1,11 @@
 import { useState, useMemo } from 'react';
 import { useAttendanceSystem } from '@context/AttendanceSystemContext';
 import { useNotification } from '@context/NotificationContext';
+import {
+  getDepartmentPrefix,
+  getNextDepartmentEmployeeCode,
+  normalizeDepartmentCode,
+} from '@config/factoryConfig';
 import Modal from '@components/feedback/Modal';
 import ConfirmDialog from '@components/feedback/ConfirmDialog';
 import Badge from '@components/common/Badge';
@@ -10,9 +15,9 @@ import TablePagination from '@components/tables/TablePagination';
 import {
   Search,
   UserPlus,
+  Edit2,
   Trash2,
   Building2,
-  Clock,
   Filter,
   DollarSign,
   Phone,
@@ -22,7 +27,7 @@ import './EmployeeListPage.css';
 
 export default function EmployeeListPage() {
   const { notify } = useNotification();
-  const { employees, addEmployee, deleteEmployee, departments, shifts } = useAttendanceSystem();
+  const { employees, addEmployee, updateEmployee, deleteEmployee, departments, shifts } = useAttendanceSystem();
 
   // Search and filters
   const [search, setSearch] = useState('');
@@ -35,6 +40,7 @@ export default function EmployeeListPage() {
 
   // Modal states
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingEmployee, setEditingEmployee] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
 
   // Form State for Add Employee
@@ -49,6 +55,7 @@ export default function EmployeeListPage() {
     shift_id: shifts[0]?.shift_code || 'MORN',
     salary_type: 'Hourly',
     base_salary: 28.00,
+    status: 'ACTIVE',
   };
 
   const [form, setForm] = useState(initialForm);
@@ -64,7 +71,9 @@ export default function EmployeeListPage() {
         emp.email.toLowerCase().includes(q) ||
         (emp.role && emp.role.toLowerCase().includes(q));
 
-      const matchesDept = deptFilter ? emp.department_code === deptFilter : true;
+      const matchesDept = deptFilter
+        ? normalizeDepartmentCode(emp.department_code) === deptFilter
+        : true;
       const matchesSalaryType = salaryTypeFilter ? emp.salary_type === salaryTypeFilter : true;
 
       return matchesSearch && matchesDept && matchesSalaryType;
@@ -100,7 +109,7 @@ export default function EmployeeListPage() {
     return errs;
   };
 
-  const handleCreateEmployee = (e) => {
+  const handleSaveEmployee = (e) => {
     e.preventDefault();
     const errs = validateForm();
     if (Object.keys(errs).length > 0) {
@@ -109,25 +118,55 @@ export default function EmployeeListPage() {
     }
 
     const fullName = `${form.firstName.trim()} ${form.lastName.trim()}`;
+    const departmentChanged = editingEmployee
+      && normalizeDepartmentCode(editingEmployee.department_code) !== form.department_code;
     const newRecord = {
-      id: `emp-${Date.now()}`,
+      id: editingEmployee?.id || `emp-${Date.now()}`,
       employee_code: form.employee_code.trim().toUpperCase(),
       name: fullName,
       email: form.email.trim().toLowerCase(),
       phone: form.phone.trim() || '+1 555-0100',
-      department_code: form.department_code,
+      department_code: departmentChanged
+        ? getNextDepartmentEmployeeCode(form.department_code, employees)
+        : editingEmployee?.department_code || getNextDepartmentEmployeeCode(form.department_code, employees),
       shift_id: form.shift_id,
       role: 'Factory Employee',
       salary_type: form.salary_type,
       base_salary: form.base_salary,
-      status: 'ACTIVE',
+      status: form.status || 'ACTIVE',
     };
 
-    addEmployee(newRecord);
-    notify.success(`Employee ${newRecord.employee_code} (${newRecord.name}) added successfully!`);
+    if (editingEmployee) {
+      updateEmployee(editingEmployee.id, newRecord);
+      notify.success(`Employee ${newRecord.employee_code} updated successfully.`);
+    } else {
+      addEmployee(newRecord);
+      notify.success(`Employee ${newRecord.employee_code} (${newRecord.name}) added successfully!`);
+    }
     setIsModalOpen(false);
+    setEditingEmployee(null);
     setForm(initialForm);
     setFormErrors({});
+  };
+
+  const openEditEmployee = (employee) => {
+    const [firstName, ...lastParts] = employee.name.split(' ');
+    setEditingEmployee(employee);
+    setForm({
+      ...initialForm,
+      employee_code: employee.employee_code,
+      firstName,
+      lastName: lastParts.join(' '),
+      email: employee.email || '',
+      phone: employee.phone || '',
+      department_code: normalizeDepartmentCode(employee.department_code),
+      shift_id: employee.shift_id,
+      salary_type: employee.salary_type || 'Hourly',
+      base_salary: Number(employee.base_salary) || 0,
+      status: employee.status || 'ACTIVE',
+    });
+    setFormErrors({});
+    setIsModalOpen(true);
   };
 
   const handleConfirmDelete = () => {
@@ -141,16 +180,12 @@ export default function EmployeeListPage() {
     <div className="emp-page animate-fade-in">
       {/* Header */}
       <div className="emp-page__header">
-        <div>
-          <h1 className="page-title">Employee Master Registry</h1>
-          <p className="page-subtitle">
-            Manage factory workforce profiles, department assignments, shift bindings, and payroll structures
-          </p>
-        </div>
+        <h1 className="page-title">Employee Master Registry</h1>
 
         <button
           className="btn btn--primary"
           onClick={() => {
+            setEditingEmployee(null);
             setForm({
               ...initialForm,
               employee_code: `EMP-0${100 + employees.length + 1}`,
@@ -192,7 +227,7 @@ export default function EmployeeListPage() {
               <option value="">All Departments</option>
               {departments.map((d) => (
                 <option key={d.id} value={d.department_code}>
-                  {d.department_code} ({d.name})
+                  {getDepartmentPrefix(d.department_code)} ({d.name})
                 </option>
               ))}
             </select>
@@ -260,9 +295,7 @@ export default function EmployeeListPage() {
                       <span className="emp-dept-text">{emp.department_code}</span>
                     </td>
                     <td className="dt__td">
-                      <span className="shift-badge-pill">
-                        <Clock size={12} /> {emp.shift_id}
-                      </span>
+                      <span className="emp-shift-text">{emp.shift_id}</span>
                     </td>
                     <td className="dt__td">
                       <span className="emp-comp-text">
@@ -288,6 +321,13 @@ export default function EmployeeListPage() {
                       </Badge>
                     </td>
                     <td className="dt__td" style={{ textAlign: 'right' }}>
+                      <button
+                        className="btn btn--outline btn--sm emp-action-btn"
+                        title="Edit Employee"
+                        onClick={() => openEditEmployee(emp)}
+                      >
+                        <Edit2 size={14} /> Edit
+                      </button>
                       <button
                         className="btn-icon-danger"
                         title="Delete Employee"
@@ -316,11 +356,11 @@ export default function EmployeeListPage() {
         />
       </Card>
 
-      {/* ── Interactive "Add Employee" Modal ── */}
+      {/* ── Add/Edit Employee Modal ── */}
       <Modal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
-        title="Register New Factory Employee"
+        title={editingEmployee ? `Edit Employee: ${editingEmployee.name}` : 'Register New Factory Employee'}
         size="md"
         footer={
           <>
@@ -336,14 +376,14 @@ export default function EmployeeListPage() {
               form="register-employee-form"
               className="btn btn--primary"
             >
-              <UserPlus size={16} /> Register Employee
+              {editingEmployee ? 'Save Changes' : <><UserPlus size={16} /> Register Employee</>}
             </button>
           </>
         }
       >
         <form
           id="register-employee-form"
-          onSubmit={handleCreateEmployee}
+          onSubmit={handleSaveEmployee}
           className="modal-emp-form"
           noValidate
         >
@@ -377,7 +417,7 @@ export default function EmployeeListPage() {
               >
                 {departments.map((d) => (
                   <option key={d.id} value={d.department_code}>
-                    {d.department_code} — {d.name}
+                    {getDepartmentPrefix(d.department_code)} — {d.name}
                   </option>
                 ))}
               </select>
@@ -480,6 +520,20 @@ export default function EmployeeListPage() {
               >
                 <option value="Hourly">Hourly Rate</option>
                 <option value="Monthly">Monthly Fixed Salary</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="form-label">Employment Status</label>
+              <select
+                name="status"
+                className="form-input form-select"
+                value={form.status}
+                onChange={handleFormChange}
+              >
+                <option value="ACTIVE">Active</option>
+                <option value="ON_LEAVE">On Leave</option>
+                <option value="TERMINATED">Terminated</option>
               </select>
             </div>
 

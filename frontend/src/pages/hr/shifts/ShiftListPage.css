@@ -19,6 +19,25 @@
   flex-wrap: wrap;
 }
 
+.shift-form-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  border-radius: 8px;
+  color: #f87171;
+  font-size: 13px;
+}
+
+.shift-form-field-error {
+  display: block;
+  margin-top: 4px;
+  color: #f87171;
+  font-size: 11px;
+}
+
 /* ── THREE SHIFT SUMMARY CARDS ── */
 .shift-summary-grid {
   display: grid;
@@ -100,6 +119,11 @@
 .shift-card--general .shift-card__icon-wrap {
   background: rgba(16, 185, 129, 0.15);
   color: #34d399;
+}
+
+.shift-card:not(.shift-card--morning):not(.shift-card--evening):not(.shift-card--general) .shift-card__icon-wrap {
+  background: var(--color-surface-sunken);
+  color: var(--color-text-secondary);
 }
 
 .shift-card__badge {

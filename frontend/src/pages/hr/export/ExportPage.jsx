@@ -23,7 +23,7 @@ const GENERATE_LOGS = [
   { id: 'att-7', date: '2026-10-20', employee_code: 'EMP-0107', name: 'Carlos Rivera', department_code: 'FACTORY', shift: 'EVE', clockIn: '13:50', clockOut: '22:00', regHours: 8.0, otHours: 0.0, source: 'Mobile GPS', status: 'Present', salary_type: 'Monthly', rate: 5800.00 },
   { id: 'att-8', date: '2026-10-20', employee_code: 'EMP-0108', name: 'Priya Sharma', department_code: 'IT', shift: 'EVE', clockIn: '13:55', clockOut: '22:15', regHours: 8.0, otHours: 0.25, source: 'Biometric Scanner', status: 'Present', salary_type: 'Hourly', rate: 27.00 },
   { id: 'att-9', date: '2026-10-20', employee_code: 'EMP-0110', name: 'Zara Novak', department_code: 'IT', shift: 'GEN', clockIn: '08:50', clockOut: '18:00', regHours: 8.0, otHours: 0.0, source: 'Hardware RFID', status: 'Present', salary_type: 'Hourly', rate: 34.00 },
-  { id: 'att-10', date: '2026-10-20', employee_code: 'EMP-0112', name: 'Chloe Dubois', department_code: 'FACTORY', shift: 'MORN', clockIn: '06:12', clockOut: '14:00', regHours: 7.8, otHours: 0.0, source: 'Hardware RFID', status: 'Late Grace', salary_type: 'Hourly', rate: 25.00 },
+  { id: 'att-10', date: '2026-10-20', employee_code: 'EMP-0112', name: 'Chloe Dubois', department_code: 'FACTORY', shift: 'MORN', clockIn: '06:12', clockOut: '14:00', regHours: 7.8, otHours: 0.0, source: 'Hardware RFID', status: 'Late', salary_type: 'Hourly', rate: 25.00 },
 ];
 
 export default function ExportPage() {

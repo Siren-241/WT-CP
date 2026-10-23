@@ -325,12 +325,7 @@ export default function DashboardPage() {
           {/* Department Attendance Summary Container (Full Width) */}
           <Card className="dashboard__shift-card">
             <div className="card-header-clean">
-              <div>
-                <h3 className="section-title">Department Attendance Summary</h3>
-                <p className="section-desc">
-                  Live headcount breakdown and presence rates across plant operational sectors
-                </p>
-              </div>
+              <h3 className="section-title">Department Attendance Summary</h3>
               <Link to={ROUTES.HR.DEPARTMENTS} className="link-subtle">
                 Manage Departments <ExternalLink size={13} />
               </Link>
@@ -401,13 +396,8 @@ export default function DashboardPage() {
 
         {/* ── Live Plant Floor Punch Stream ── */}
         <Card className="dashboard__feed-card" padding="none">
-          <div className="card-header-clean" style={{ padding: 'var(--space-5) var(--space-6)', borderBottom: '1px solid var(--color-border-subtle)' }}>
-            <div>
-              <h3 className="section-title">Live Plant Floor Punch Stream</h3>
-              <p className="section-desc">
-                Recent employee check-in and attendance verification logs
-              </p>
-            </div>
+          <div className="card-header-clean" style={{ padding: 'var(--space-4) var(--space-6)', borderBottom: '1px solid var(--color-border-subtle)', marginBottom: 0 }}>
+            <h3 className="section-title">Live Plant Floor Punch Stream</h3>
           </div>
 
           {/* Punch Stream Toolbar (Search + Filter Tabs) */}

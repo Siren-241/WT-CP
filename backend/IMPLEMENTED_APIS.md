@@ -59,6 +59,17 @@ Comprehensive guide containing all completed endpoints for **Phase 1 (Authentica
   ```
   *(In Postman, go to the **Authorization** tab, select **Type: Bearer Token**, and paste your token).*
 
+### Persistent Test Admin Credentials (DO NOT DELETE)
+* **Employee Code**: `EMP-TEST-ADMIN`
+* **Password**: `SecurePassword123!`
+* **Role**: `SUPER_ADMIN`
+* **Note**: Reserved for testing and automated evaluation. Do not delete or alter this record.
+
+### Pre-Deployment Security Notice
+> [!CAUTION]
+> - `POST /api/v1/auth/register` is currently **unprotected (public)** for dev bootstrapping and initial seeding. **It MUST be changed before deployment** (either removed in favor of `POST /api/v1/employees` or protected with `verifyJWT` and `authorizeRoles(SUPER_ADMIN)`).
+> - `HARDWARE_SECRET_TOKEN` must be rotated from the default dev fallback (`factory_hw_secret_key_2026`) in production via environment variables.
+
 ---
 
 ## Phase 1: Authentication & Security Module
@@ -87,12 +98,12 @@ Check whether the server and database are healthy.
 
 ---
 
-### 2. Register Employee
+### 2. Register Employee - endpoint only for dev and testing!!
 Register a new employee with a specified role (`SUPER_ADMIN`, `HR_MANAGER`, `SUPERVISOR`, `EMPLOYEE`).
 
 * **Method**: `POST`
 * **URL**: `http://localhost:8000/api/v1/auth/register`
-* **Access**: Public
+* **Access**: Public (Development only — **MUST be removed before deployment**)
 * **Headers**:
   ```http
   Content-Type: application/json

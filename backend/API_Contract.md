@@ -4,6 +4,22 @@ This document defines the single source of truth for the Application Programming
 
 ---
 
+## Pre-Deployment & Testing Notes
+
+> [!CAUTION]
+> **Pre-Deployment Security Notice — Unprotected Endpoints & Secrets**
+> - **`POST /api/v1/auth/register` is currently UNPROTECTED (Public)**: This endpoint is temporarily open to allow bootstrapping, seeding, and developer testing without pre-existing tokens. **It MUST be changed before deployment** (removed completely in favor of `POST /api/v1/employees`).
+> - **Hardware Token Secret**: The hardware terminal endpoints (`/api/v1/hardware/*`) use a fallback dev token (`factory_hw_secret_key_2026`). In production, `HARDWARE_SECRET_TOKEN` must be set via environment variables to a secure, rotated secret.
+
+> [!NOTE]
+> **Persistent Test Admin Account (DO NOT DELETE)**
+> A dedicated test administrator account is provisioned for testing and evaluation purposes. **Do NOT delete or alter this account:**
+> - **Employee Code**: `EMP-TEST-ADMIN`
+> - **Password**: `SecurePassword123!`
+> - **Role**: `SUPER_ADMIN`
+
+---
+
 ## 1. Authentication & Security Module
 
 ### `POST /api/v1/auth/login`
@@ -12,10 +28,9 @@ Authentication is performed using employee credentials. A JSON Web Token (JWT) i
 * **Request Body:**
 ```json
 {
-  "employeeCode": "EMP-001",
+  "employeeCode": "EMP-TEST-ADMIN",
   "password": "SecurePassword123!"
 }
-
 ```
 
 * **Response (200 OK):**
@@ -27,16 +42,51 @@ Authentication is performed using employee credentials. A JSON Web Token (JWT) i
     "token": "eyJhbGciOiJIUzI1NiIsIn...",
     "refreshToken": "d8e8fca2...",
     "user": {
-      "employeeCode": "EMP-001",
-      "firstName": "Jane",
-      "lastName": "Smith",
-      "role": "HR_MANAGER"
+      "employeeCode": "EMP-TEST-ADMIN",
+      "firstName": "Super",
+      "lastName": "Admin",
+      "role": "SUPER_ADMIN"
     }
   }
 }
+```
 
+### `POST /api/v1/auth/register` (Temporary Dev/Bootstrap Endpoint)
 
-`POST /api/v1/auth/register`     
+> **Security Warning**: Unprotected in development. Must be disabled or restricted to `SUPER_ADMIN` prior to production deployment.
+
+* **Access**: Public (Development only — change before deployment)
+* **Request Body:**
+```json
+{
+  "employeeCode": "EMP-HR-01",
+  "firstName": "Jane",
+  "lastName": "Smith",
+  "email": "jane.smith@factory.com",
+  "phone": "+919876543210",
+  "role": "HR_MANAGER",
+  "departmentCode": "DEPT-SYSADMIN",
+  "shiftId": "a1b2c3d4-e5f6-7a8b-9c0d-e1f2a3b4c5d6",
+  "baseSalary": 60000.00,
+  "salaryType": "MONTHLY",
+  "password": "SecurePassword123!"
+}
+```
+
+* **Response (201 Created):**
+```json
+{
+  "statusCode": 201,
+  "data": {
+    "employeeCode": "EMP-HR-01",
+    "firstName": "Jane",
+    "lastName": "Smith",
+    "email": "jane.smith@factory.com",
+    "role": "HR_MANAGER"
+  },
+  "message": "Employee registered successfully",
+  "success": true
+}
 ```
 
 ### `POST /api/v1/auth/refresh-token`

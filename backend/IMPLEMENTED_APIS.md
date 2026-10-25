@@ -1,6 +1,6 @@
-# Implemented APIs Guide (Phase 1 & Phase 2)
+# Implemented APIs Guide (Phase 1 to Phase 4)
 
-Comprehensive guide containing all completed endpoints for **Phase 1 (Authentication & Security)** and **Phase 2 (Master Data & Configuration)**, complete with sample requests, responses, and Postman testing instructions.
+Comprehensive guide containing all completed endpoints for **Phase 1 (Authentication & Security)**, **Phase 2 (Master Data & Configuration)**, **Phase 3 (Employee & Biometric Management)**, and **Phase 4 (Hardware Integration & Attendance Core)**, complete with sample requests, responses, and Postman testing instructions.
 
 ---
 
@@ -31,6 +31,21 @@ Comprehensive guide containing all completed endpoints for **Phase 1 (Authentica
   - [System Settings Module](#system-settings-module)
     - [1. Get System Settings](#1-get-system-settings)
     - [2. Update System Settings](#2-update-system-settings)
+- [Phase 3: Employee & Biometric Management Module](#phase-3-employee--biometric-management-module)
+  - [1. Create Employee](#1-create-employee)
+  - [2. Get All Employees](#2-get-all-employees)
+  - [3. Get Employee Profile by Code](#3-get-employee-profile-by-code)
+  - [4. Update Employee Profile](#4-update-employee-profile)
+  - [5. Upload Biometric Face Image](#5-upload-biometric-face-image)
+  - [6. Delete Biometric Data](#6-delete-biometric-data)
+- [Phase 4: Hardware Integration & Attendance Core Module](#phase-4-hardware-integration--attendance-core-module)
+  - [Hardware Endpoints](#hardware-endpoints)
+    - [1. Biometric Hardware Punch](#1-biometric-hardware-punch)
+    - [2. Hardware Heartbeat](#2-hardware-heartbeat)
+  - [Attendance Endpoints](#attendance-endpoints)
+    - [1. Face Verification Check-In](#1-face-verification-check-in)
+    - [2. High-Frequency Tracking Pings](#2-high-frequency-tracking-pings)
+    - [3. Attendance Check-Out](#3-attendance-check-out)
 
 ---
 
@@ -702,3 +717,411 @@ Modify global system parameters. Strictly restricted to `SUPER_ADMIN`.
 >   "errors": []
 > }
 > ```
+
+---
+
+## Phase 3: Employee & Biometric Management Module
+
+### 1. Create Employee
+Provision a new employee record with role, department, shift assignment, and credentials.
+
+* **Method**: `POST`
+* **URL**: `http://localhost:8000/api/v1/employees`
+* **Access**: Private (`SUPER_ADMIN`, `HR_MANAGER`)
+* **Headers**:
+  ```http
+  Authorization: Bearer <TOKEN>
+  Content-Type: application/json
+  ```
+* **Request Body**:
+```json
+{
+  "employeeCode": "EMP-9402",
+  "firstName": "Saksham",
+  "lastName": "Sharma",
+  "email": "saksham.sharma@factory.com",
+  "phone": "+919876543210",
+  "role": "EMPLOYEE",
+  "departmentCode": "DEPT-SYSADMIN",
+  "shiftId": "a1b2c3d4-e5f6-7a8b-9c0d-e1f2a3b4c5d6",
+  "baseSalary": 75000.00,
+  "salaryType": "MONTHLY",
+  "password": "NewSecurePassword456"
+}
+```
+
+#### Response (`201 Created`)
+```json
+{
+  "statusCode": 201,
+  "data": {
+    "employeeCode": "EMP-9402",
+    "firstName": "Saksham",
+    "lastName": "Sharma"
+  },
+  "message": "Employee created successfully",
+  "success": true
+}
+```
+
+---
+
+### 2. Get All Employees
+Retrieve a paginated list of employees with optional query filters.
+
+* **Method**: `GET`
+* **URL**: `http://localhost:8000/api/v1/employees?page=1&limit=50&departmentCode=DEPT-SYSADMIN&isActive=true&hardwareAssigned=false`
+* **Access**: Private (All authenticated users)
+* **Headers**:
+  ```http
+  Authorization: Bearer <TOKEN>
+  ```
+
+#### Response (`200 OK`)
+```json
+{
+  "statusCode": 200,
+  "data": [
+    {
+      "employeeCode": "EMP-9402",
+      "firstName": "Saksham",
+      "lastName": "Sharma",
+      "departmentCode": "DEPT-SYSADMIN",
+      "isActive": true
+    }
+  ],
+  "message": "Employees retrieved successfully",
+  "success": true,
+  "pagination": {
+    "totalRecords": 1,
+    "currentPage": 1,
+    "totalPages": 1
+  }
+}
+```
+
+---
+
+### 3. Get Employee Profile by Code
+Retrieve complete employee profile details including biometric enrollment status.
+
+* **Method**: `GET`
+* **URL**: `http://localhost:8000/api/v1/employees/EMP-9402`
+* **Access**: Private (All authenticated users)
+* **Headers**:
+  ```http
+  Authorization: Bearer <TOKEN>
+  ```
+
+#### Response (`200 OK`)
+```json
+{
+  "statusCode": 200,
+  "data": {
+    "employeeCode": "EMP-9402",
+    "firstName": "Saksham",
+    "lastName": "Sharma",
+    "email": "saksham.sharma@factory.com",
+    "phone": "+919876543210",
+    "role": "EMPLOYEE",
+    "departmentCode": "DEPT-SYSADMIN",
+    "shiftId": "a1b2c3d4-e5f6-7a8b-9c0d-e1f2a3b4c5d6",
+    "baseSalary": "75000.00",
+    "salaryType": "MONTHLY",
+    "isActive": true,
+    "hasBiometricData": true
+  },
+  "message": "Employee retrieved successfully",
+  "success": true
+}
+```
+
+---
+
+### 4. Update Employee Profile
+Update employee profile fields or deactivate an employee account (`isActive: false`).
+
+* **Method**: `PUT`
+* **URL**: `http://localhost:8000/api/v1/employees/EMP-9402`
+* **Access**: Private (`SUPER_ADMIN`, `HR_MANAGER`)
+* **Headers**:
+  ```http
+  Authorization: Bearer <TOKEN>
+  Content-Type: application/json
+  ```
+* **Request Body**:
+```json
+{
+  "firstName": "Saksham",
+  "lastName": "Sharma",
+  "phone": "+919999888877",
+  "baseSalary": 80000.00,
+  "isActive": true
+}
+```
+
+#### Response (`200 OK`)
+```json
+{
+  "statusCode": 200,
+  "data": null,
+  "message": "Employee profile updated successfully",
+  "success": true
+}
+```
+
+---
+
+### 5. Upload Biometric Face Image
+Upload a reference portrait image for facial biometric template extraction and storage in PostgreSQL vector format.
+
+* **Method**: `POST`
+* **URL**: `http://localhost:8000/api/v1/employees/EMP-9402/biometrics`
+* **Access**: Private (`SUPER_ADMIN`, `HR_MANAGER`)
+* **Headers**:
+  ```http
+  Authorization: Bearer <TOKEN>
+  Content-Type: multipart/form-data
+  ```
+* **Body**: `form-data` with key `image` (File: JPEG/PNG/WebP, max 5MB)
+
+#### Response (`200 OK`)
+```json
+{
+  "statusCode": 200,
+  "data": null,
+  "message": "Biometric vector extracted and stored successfully",
+  "success": true
+}
+```
+
+---
+
+### 6. Delete Biometric Data
+Delete stored biometric template vector for an employee.
+
+* **Method**: `DELETE`
+* **URL**: `http://localhost:8000/api/v1/employees/EMP-9402/biometrics`
+* **Access**: Private (`SUPER_ADMIN`, `HR_MANAGER`)
+* **Headers**:
+  ```http
+  Authorization: Bearer <TOKEN>
+  ```
+
+#### Response (`200 OK`)
+```json
+{
+  "statusCode": 200,
+  "data": null,
+  "message": "Biometric vector deleted successfully",
+  "success": true
+}
+```
+
+---
+
+## Phase 4: Hardware Integration & Attendance Core Module
+
+### Hardware Endpoints
+
+#### 1. Biometric Hardware Punch
+Receive hardware punch events from biometric terminals or terminal simulators. Enforces debouncing (5 min), channel collision rejection (`409 Conflict`), night shift matching (14 hr window), and early arrival truncation.
+
+* **Method**: `POST`
+* **URL**: `http://localhost:8000/api/v1/hardware/biometric-punch`
+* **Access**: Hardware Terminal (Requires `X-Hardware-Token`)
+* **Headers**:
+  ```http
+  X-Hardware-Token: factory_hw_secret_key_2026
+  Content-Type: application/json
+  ```
+* **Request Body (Check-in)**:
+```json
+{
+  "employeeCode": "EMP-9402",
+  "verificationType": "FACE",
+  "verified": true,
+  "eventType": "CHECK_IN",
+  "timestamp": "2026-10-07T08:00:00Z"
+}
+```
+
+##### Response (`200 OK`)
+```json
+{
+  "statusCode": 200,
+  "data": {
+    "sessionId": "bc12328e-9ed2-4ab3-9591-09e6ddcff61c"
+  },
+  "message": "Punch recorded successfully",
+  "success": true
+}
+```
+
+* **Request Body (Check-out)**:
+```json
+{
+  "employeeCode": "EMP-9402",
+  "verificationType": "FACE",
+  "verified": true,
+  "eventType": "CHECK_OUT",
+  "timestamp": "2026-10-07T17:00:00Z"
+}
+```
+
+##### Response (`200 OK`)
+```json
+{
+  "statusCode": 200,
+  "data": {
+    "sessionId": "bc12328e-9ed2-4ab3-9591-09e6ddcff61c"
+  },
+  "message": "Punch recorded successfully",
+  "success": true
+}
+```
+
+---
+
+#### 2. Hardware Heartbeat
+Periodic operational heartbeat signal transmitted from physical terminals.
+
+* **Method**: `POST`
+* **URL**: `http://localhost:8000/api/v1/hardware/heartbeat`
+* **Access**: Hardware Terminal (Requires `X-Hardware-Token`)
+* **Headers**:
+  ```http
+  X-Hardware-Token: factory_hw_secret_key_2026
+  Content-Type: application/json
+  ```
+* **Request Body**:
+```json
+{
+  "terminalId": "TERM-FL1-01",
+  "status": "ONLINE",
+  "timestamp": "2026-10-07T08:00:00Z"
+}
+```
+
+##### Response (`200 OK`)
+```json
+{
+  "success": true
+}
+```
+
+---
+
+### Attendance Endpoints
+
+#### 1. Face Verification Check-In
+Initialize a Web Portal or Mobile App attendance session by verifying camera face frame against the stored vector embedding. Enforces company policy, network subnet/Wi-Fi checks, and early arrival truncation.
+
+* **Method**: `POST`
+* **URL**: `http://localhost:8000/api/v1/attendance/verify-face`
+* **Access**: Private (Authenticated Employee)
+* **Headers**:
+  ```http
+  Authorization: Bearer <TOKEN>
+  Content-Type: multipart/form-data
+  ```
+* **Form Data**:
+  - `image`: Camera frame binary (JPEG/PNG/WebP)
+  - `source`: `"WEB"` or `"MOBILE"`
+  - `clientIp`: `"192.168.10.45"` (optional)
+  - `wifiBssid`: `"00:14:22:01:23:45"` (optional)
+
+##### Response (`200 OK`)
+```json
+{
+  "statusCode": 200,
+  "data": {
+    "sessionId": "a1e53f76-be3e-47cf-bfb0-1cb108fab564",
+    "checkInTime": "2026-10-25T09:00:00.000Z",
+    "status": "IN_PROGRESS"
+  },
+  "message": "Attendance session initialized successfully",
+  "success": true,
+  "matched": true,
+  "confidenceScore": 0.94
+}
+```
+
+---
+
+#### 2. High-Frequency Tracking Pings
+Ingest live keep-alive pings (array of 1) or cached offline recovery pings (array up to 50). Future timestamps are strictly rejected (`400 Bad Request`).
+
+* **Method**: `POST`
+* **URL**: `http://localhost:8000/api/v1/attendance/ping`
+* **Access**: Private (Session Owner Employee)
+* **Headers**:
+  ```http
+  Authorization: Bearer <TOKEN>
+  Content-Type: application/json
+  ```
+* **Request Body**:
+```json
+{
+  "sessionId": "a1e53f76-be3e-47cf-bfb0-1cb108fab564",
+  "pings": [
+    {
+      "recordedAt": "2026-10-25T09:15:00Z",
+      "clientIp": "192.168.10.45",
+      "wifiBssid": "00:14:22:01:23:45",
+      "wifiSsid": "Factory_Industrial_Corp",
+      "locationLat": 18.52041,
+      "locationLng": 73.85672,
+      "state": "WORKING"
+    }
+  ]
+}
+```
+
+##### Response (`200 OK`)
+```json
+{
+  "statusCode": 200,
+  "data": null,
+  "message": "Pings processed successfully",
+  "success": true,
+  "pingsProcessed": 1,
+  "sessionStatus": "IN_PROGRESS"
+}
+```
+
+---
+
+#### 3. Attendance Check-Out
+Manually terminate active Web or Mobile attendance session. Executes automatic regular hours and overtime calculation according to employee shift parameters.
+
+* **Method**: `POST`
+* **URL**: `http://localhost:8000/api/v1/attendance/check-out`
+* **Access**: Private (Session Owner Employee)
+* **Headers**:
+  ```http
+  Authorization: Bearer <TOKEN>
+  Content-Type: application/json
+  ```
+* **Request Body**:
+```json
+{
+  "sessionId": "a1e53f76-be3e-47cf-bfb0-1cb108fab564"
+}
+```
+
+##### Response (`200 OK`)
+```json
+{
+  "statusCode": 200,
+  "data": {
+    "checkOutTime": "2026-10-25T17:00:00.000Z",
+    "totalRegularMinutes": 480,
+    "totalOvertimeMinutes": 0,
+    "status": "PRESENT"
+  },
+  "message": "Check-out recorded successfully",
+  "success": true
+}
+```
+

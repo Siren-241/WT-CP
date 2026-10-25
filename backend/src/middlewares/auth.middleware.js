@@ -1,6 +1,6 @@
 import { ApiError } from "../utils/ApiError.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
-import { UserModel } from "../models/user.model.js";
+import { EmployeeModel } from "../models/employee.model.js";
 
 export const verifyJWT = asyncHandler(async (req, _, next) => {
   const authHeader = req.header("Authorization");
@@ -21,24 +21,25 @@ export const verifyJWT = asyncHandler(async (req, _, next) => {
 
   let decodedToken;
   try {
-    decodedToken = UserModel.verifyAccessToken(token);
+    decodedToken = EmployeeModel.verifyAccessToken(token);
   } catch (error) {
     throw new ApiError(401, error?.message || "Invalid access token");
   }
 
-  const user = await UserModel.findByEmployeeCode(decodedToken.employeeCode);
+  const employee = await EmployeeModel.findByEmployeeCode(decodedToken.employeeCode);
 
-  if (!user) {
-    throw new ApiError(401, "Invalid access token: user does not exist");
+  if (!employee) {
+    throw new ApiError(401, "Invalid access token: employee does not exist");
   }
 
-  if (!user.is_active) {
-    throw new ApiError(403, "User account has been deactivated");
+  if (!employee.is_active) {
+    throw new ApiError(403, "Employee account has been deactivated");
   }
 
   // Remove sensitive fields
-  delete user.password_hash;
-  req.user = user;
+  delete employee.password_hash;
+  req.employee = employee;
+  req.user = employee; // Backwards compatibility
   next();
 });
 

@@ -39,12 +39,18 @@ import authRouter from "./routes/auth.routes.js";
 import departmentRouter from "./routes/department.routes.js";
 import shiftRouter from "./routes/shift.routes.js";
 import settingsRouter from "./routes/settings.routes.js";
+import employeeRouter from "./routes/employee.routes.js";
+import hardwareRouter from "./routes/hardware.routes.js";
+import attendanceRouter from "./routes/attendance.routes.js";
 
 // Routes Declaration
 app.use("/api/v1/auth", authRouter);
 app.use("/api/v1/departments", departmentRouter);
 app.use("/api/v1/shifts", shiftRouter);
 app.use("/api/v1/settings", settingsRouter);
+app.use("/api/v1/employees", employeeRouter);
+app.use("/api/v1/hardware", hardwareRouter);
+app.use("/api/v1/attendance", attendanceRouter);
 
 // 404 Route Handler
 app.use((req, res, next) => {

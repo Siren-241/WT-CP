@@ -1,7 +1,7 @@
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
-import { UserModel } from "../models/user.model.js";
+import { EmployeeModel } from "../models/employee.model.js";
 import { COOKIE_OPTIONS } from "../constant.js";
 import { query } from "../db/index.js";
 
@@ -10,10 +10,10 @@ import { query } from "../db/index.js";
  * @param {Object} user
  * @returns {Promise<{token: string, refreshToken: string}>}
  */
-const generateAccessAndRefreshTokens = async (user) => {
+const generateAccessAndRefreshTokens = async (employee) => {
   try {
-    const token = UserModel.generateAccessToken(user);
-    const refreshToken = UserModel.generateRefreshToken(user);
+    const token = EmployeeModel.generateAccessToken(employee);
+    const refreshToken = EmployeeModel.generateRefreshToken(employee);
     return { token, refreshToken };
   } catch (error) {
     throw new ApiError(500, "Failed to generate authentication tokens");
@@ -54,15 +54,14 @@ export const registerUser = asyncHandler(async (req, res) => {
     throw new ApiError(400, "password is required and must be at least 6 characters long");
   }
 
-  // Check if employeeCode already exists
-  const existingEmployee = await UserModel.findByEmployeeCode(employeeCode.trim());
+  const existingEmployee = await EmployeeModel.findByEmployeeCode(employeeCode.trim());
   if (existingEmployee) {
     throw new ApiError(409, `Employee with code '${employeeCode}' already exists`);
   }
 
   // Check if email already exists
   if (email && email.trim()) {
-    const existingEmail = await UserModel.findByEmail(email.trim());
+    const existingEmail = await EmployeeModel.findByEmail(email.trim());
     if (existingEmail) {
       throw new ApiError(409, `Employee with email '${email}' already exists`);
     }
@@ -102,7 +101,7 @@ export const registerUser = asyncHandler(async (req, res) => {
   }
 
   // Create new employee
-  const createdUser = await UserModel.create({
+  const createdEmployee = await EmployeeModel.create({
     employeeCode: employeeCode.trim(),
     firstName: firstName.trim(),
     lastName: lastName.trim(),
@@ -120,17 +119,17 @@ export const registerUser = asyncHandler(async (req, res) => {
     new ApiResponse(
       201,
       {
-        employeeCode: createdUser.employee_code,
-        firstName: createdUser.first_name,
-        lastName: createdUser.last_name,
-        email: createdUser.email,
-        phone: createdUser.phone,
-        role: createdUser.role,
-        departmentCode: createdUser.department_code,
-        shiftId: createdUser.shift_id,
-        baseSalary: createdUser.base_salary,
-        salaryType: createdUser.salary_type,
-        isActive: createdUser.is_active,
+        employeeCode: createdEmployee.employee_code,
+        firstName: createdEmployee.first_name,
+        lastName: createdEmployee.last_name,
+        email: createdEmployee.email,
+        phone: createdEmployee.phone,
+        role: createdEmployee.role,
+        departmentCode: createdEmployee.department_code,
+        shiftId: createdEmployee.shift_id,
+        baseSalary: createdEmployee.base_salary,
+        salaryType: createdEmployee.salary_type,
+        isActive: createdEmployee.is_active,
       },
       "Employee registered successfully"
     )
@@ -149,22 +148,22 @@ export const loginUser = asyncHandler(async (req, res) => {
     throw new ApiError(400, "employeeCode and password are required");
   }
 
-  const user = await UserModel.findByEmployeeCode(employeeCode.trim());
+  const employee = await EmployeeModel.findByEmployeeCode(employeeCode.trim());
 
-  if (!user) {
+  if (!employee) {
     throw new ApiError(401, "Invalid employee code or password");
   }
 
-  if (!user.is_active) {
+  if (!employee.is_active) {
     throw new ApiError(403, "Account is deactivated. Please contact your administrator.");
   }
 
-  const isPasswordValid = await UserModel.comparePassword(password, user.password_hash);
+  const isPasswordValid = await EmployeeModel.comparePassword(password, employee.password_hash);
   if (!isPasswordValid) {
     throw new ApiError(401, "Invalid employee code or password");
   }
 
-  const { token, refreshToken } = await generateAccessAndRefreshTokens(user);
+  const { token, refreshToken } = await generateAccessAndRefreshTokens(employee);
 
   return res
     .status(200)
@@ -177,10 +176,10 @@ export const loginUser = asyncHandler(async (req, res) => {
           token,
           refreshToken,
           user: {
-            employeeCode: user.employee_code,
-            firstName: user.first_name,
-            lastName: user.last_name,
-            role: user.role,
+            employeeCode: employee.employee_code,
+            firstName: employee.first_name,
+            lastName: employee.last_name,
+            role: employee.role,
           },
         },
         "Login successful"
@@ -203,22 +202,22 @@ export const refreshAccessToken = asyncHandler(async (req, res) => {
 
   let decodedToken;
   try {
-    decodedToken = UserModel.verifyRefreshToken(incomingRefreshToken);
+    decodedToken = EmployeeModel.verifyRefreshToken(incomingRefreshToken);
   } catch (error) {
     throw new ApiError(401, error?.message || "Invalid or expired refresh token");
   }
 
-  const user = await UserModel.findByEmployeeCode(decodedToken.employeeCode);
+  const employee = await EmployeeModel.findByEmployeeCode(decodedToken.employeeCode);
 
-  if (!user) {
-    throw new ApiError(401, "Invalid refresh token: user not found");
+  if (!employee) {
+    throw new ApiError(401, "Invalid refresh token: employee not found");
   }
 
-  if (!user.is_active) {
+  if (!employee.is_active) {
     throw new ApiError(403, "Account is deactivated. Please contact your administrator.");
   }
 
-  const { token, refreshToken: newRefreshToken } = await generateAccessAndRefreshTokens(user);
+  const { token, refreshToken: newRefreshToken } = await generateAccessAndRefreshTokens(employee);
 
   return res
     .status(200)
@@ -252,22 +251,22 @@ export const changeCurrentPassword = asyncHandler(async (req, res) => {
     throw new ApiError(400, "New password must be at least 6 characters long");
   }
 
-  const user = await UserModel.findByEmployeeCode(req.user.employee_code);
+  const employee = await EmployeeModel.findByEmployeeCode(req.user.employee_code);
 
-  if (!user) {
-    throw new ApiError(404, "User not found");
+  if (!employee) {
+    throw new ApiError(404, "Employee not found");
   }
 
-  const isPasswordCorrect = await UserModel.comparePassword(
+  const isPasswordCorrect = await EmployeeModel.comparePassword(
     currentPassword,
-    user.password_hash
+    employee.password_hash
   );
 
   if (!isPasswordCorrect) {
     throw new ApiError(400, "Current password does not match");
   }
 
-  await UserModel.updatePassword(user.employee_code, newPassword);
+  await EmployeeModel.updatePassword(employee.employee_code, newPassword);
 
   return res
     .status(200)

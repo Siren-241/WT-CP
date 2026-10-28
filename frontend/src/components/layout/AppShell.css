@@ -1,0 +1,70 @@
+.app-shell {
+  display: flex;
+  min-height: 100vh;
+  width: 100%;
+  position: relative;
+  background: var(--color-bg);
+}
+
+/* ── Mobile Sidebar Backdrop ── */
+.sidebar-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  z-index: calc(var(--z-sidebar) + 10);
+  transition: opacity var(--transition-fast);
+}
+
+/* ── Main Body Container ── */
+.app-shell__body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  margin-left: var(--sidebar-width);
+  transition: margin-left var(--transition-base);
+  min-width: 0;
+  width: calc(100% - var(--sidebar-width));
+}
+
+/* Dynamically expand main body when sidebar is collapsed */
+.app-shell--collapsed .app-shell__body {
+  margin-left: var(--sidebar-collapsed-width);
+  width: calc(100% - var(--sidebar-collapsed-width));
+}
+
+.app-shell__main {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  margin-top: var(--navbar-height);
+  background: var(--color-bg);
+  min-width: 0;
+  width: 100%;
+}
+
+/* Fully flexible content area expanding to all available horizontal space */
+.app-shell__content {
+  padding: var(--space-6) var(--space-8);
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+  min-width: 0;
+}
+
+@media (max-width: 1024px) {
+  .app-shell__content {
+    padding: var(--space-5) var(--space-6);
+  }
+}
+
+@media (max-width: 768px) {
+  .app-shell__body {
+    margin-left: 0 !important;
+    width: 100% !important;
+  }
+
+  .app-shell__content {
+    padding: var(--space-4);
+  }
+}

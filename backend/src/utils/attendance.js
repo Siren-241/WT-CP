@@ -139,3 +139,39 @@ export function isWifiAllowed(wifiBssid, allowedBssids = []) {
   const cleanBssid = wifiBssid.trim().toLowerCase();
   return allowedBssids.some((bssid) => bssid.trim().toLowerCase() === cleanBssid);
 }
+
+/**
+ * Calculate the great-circle distance between two coordinates using the Haversine formula.
+ * @param {number} lat1
+ * @param {number} lng1
+ * @param {number} lat2
+ * @param {number} lng2
+ * @returns {number} Distance in meters
+ */
+export function calculateDistanceMeters(lat1, lng1, lat2, lng2) {
+  const EARTH_RADIUS_METERS = 6371000;
+  const toRadians = (degrees) => (degrees * Math.PI) / 180;
+
+  const dLat = toRadians(lat2 - lat1);
+  const dLng = toRadians(lng2 - lng1);
+
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRadians(lat1)) * Math.cos(toRadians(lat2)) * Math.sin(dLng / 2) ** 2;
+
+  return 2 * EARTH_RADIUS_METERS * Math.asin(Math.sqrt(a));
+}
+
+/**
+ * Check whether an employee's coordinates fall within the configured geofence radius.
+ * @param {number} employeeLat
+ * @param {number} employeeLng
+ * @param {number} centerLat
+ * @param {number} centerLng
+ * @param {number} radiusMeters
+ * @returns {boolean}
+ */
+export function isWithinGeofence(employeeLat, employeeLng, centerLat, centerLng, radiusMeters) {
+  const distance = calculateDistanceMeters(employeeLat, employeeLng, centerLat, centerLng);
+  return distance <= radiusMeters;
+}

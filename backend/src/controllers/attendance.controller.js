@@ -3,15 +3,16 @@ import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
 import { AttendanceModel } from "../models/attendance.model.js";
 import { EmployeeModel } from "../models/employee.model.js";
+import { DepartmentModel } from "../models/department.model.js";
 import { ShiftModel } from "../models/shift.model.js";
 import { SettingsModel } from "../models/settings.model.js";
-import { query } from "../db/index.js";
 import { extractBiometricVector, vectorToPgString } from "../utils/biometrics.js";
 import {
   truncateEarlyArrival,
   calculateShiftAttendance,
   isIpAllowed,
   isWifiAllowed,
+  isWithinGeofence,
 } from "../utils/attendance.js";
 import { TRACKING_STATES } from "../constant.js";
 
@@ -22,7 +23,7 @@ import { TRACKING_STATES } from "../constant.js";
  */
 export const verifyFace = asyncHandler(async (req, res) => {
   const employeeCode = req.employee.employee_code;
-  const { source = "WEB", clientIp, wifiBssid, wifiSsid } = req.body;
+  const { source = "WEB", clientIp, wifiBssid, wifiSsid, locationLat, locationLng } = req.body;
 
   // Validate source
   const normalizedSource = source?.toUpperCase();
@@ -38,20 +39,15 @@ export const verifyFace = asyncHandler(async (req, res) => {
   // Fetch system settings
   const settings = await SettingsModel.getSettings();
 
-  // If source is MOBILE, check mobile attendance policy
+  // If source is MOBILE, check mobile attendance policy.
+  // Both the system master switch and the employee's department switch must allow it.
   if (normalizedSource === "MOBILE") {
-    let mobileAllowed = settings.mobile_attendance_enabled;
+    const department = req.employee.department_code
+      ? await DepartmentModel.findByCode(req.employee.department_code)
+      : null;
 
-    if (!mobileAllowed && req.employee.department_code) {
-      // Check if department explicitly enables mobile attendance
-      const deptCheck = await query(
-        "SELECT is_mobile_enabled FROM departments WHERE department_code = $1",
-        [req.employee.department_code]
-      );
-      if (deptCheck.rows.length > 0 && deptCheck.rows[0].is_mobile_enabled) {
-        mobileAllowed = true;
-      }
-    }
+    const mobileAllowed =
+      settings.mobile_attendance_enabled === true && department?.is_mobile_enabled === true;
 
     if (!mobileAllowed) {
       throw new ApiError(403, "Mobile attendance is disabled by company policy");
@@ -75,6 +71,55 @@ export const verifyFace = asyncHandler(async (req, res) => {
     !isWifiAllowed(wifiBssid, settings.allowed_wifi_bssids)
   ) {
     throw new ApiError(403, "Access denied: Wi-Fi BSSID is not authorized");
+  }
+
+  // Validate current location against the configured geofence, if one is set
+  const geofenceConfigured =
+    settings.geofence_latitude !== null && settings.geofence_longitude !== null;
+
+  if (geofenceConfigured) {
+    const hasCoordinates =
+      locationLat !== undefined &&
+      locationLat !== null &&
+      String(locationLat).trim() !== "" &&
+      locationLng !== undefined &&
+      locationLng !== null &&
+      String(locationLng).trim() !== "";
+
+    const employeeLat = Number(locationLat);
+    const employeeLng = Number(locationLng);
+
+    const validLocation =
+      hasCoordinates &&
+      Number.isFinite(employeeLat) &&
+      Number.isFinite(employeeLng) &&
+      employeeLat >= -90 &&
+      employeeLat <= 90 &&
+      employeeLng >= -180 &&
+      employeeLng <= 180;
+
+    if (!validLocation) {
+      throw new ApiError(
+        400,
+        "Current location is required and must be valid latitude/longitude coordinates"
+      );
+    }
+
+    const radiusMeters = settings.geofence_radius_meters ?? 150;
+    const withinGeofence = isWithinGeofence(
+      employeeLat,
+      employeeLng,
+      Number(settings.geofence_latitude),
+      Number(settings.geofence_longitude),
+      Number(radiusMeters)
+    );
+
+    if (!withinGeofence) {
+      throw new ApiError(
+        403,
+        "Attendance denied: you are outside the approved geofence"
+      );
+    }
   }
 
   // Extract 128-d biometric vector from uploaded camera frame

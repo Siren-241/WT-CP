@@ -1026,7 +1026,7 @@ Periodic operational heartbeat signal transmitted from physical terminals.
 ### Attendance Endpoints
 
 #### 1. Face Verification Check-In
-Initialize a Web Portal or Mobile App attendance session by verifying camera face frame against the stored vector embedding. Enforces company policy, network subnet/Wi-Fi checks, and early arrival truncation.
+Initialize a Web Portal or Mobile App attendance session by verifying camera face frame against the stored vector embedding. Enforces company policy, network subnet/Wi-Fi checks, geofence location validation, and early arrival truncation.
 
 * **Method**: `POST`
 * **URL**: `http://localhost:8000/api/v1/attendance/verify-face`
@@ -1041,6 +1041,10 @@ Initialize a Web Portal or Mobile App attendance session by verifying camera fac
   - `source`: `"WEB"` or `"MOBILE"`
   - `clientIp`: `"192.168.10.45"` (optional)
   - `wifiBssid`: `"00:14:22:01:23:45"` (optional)
+  - `locationLat`: `18.52041` (required when a geofence is configured)
+  - `locationLng`: `73.85672` (required when a geofence is configured)
+
+> **Geofence Rule**: If `geofenceLatitude` and `geofenceLongitude` are configured, the employee's `locationLat`/`locationLng` must be within `geofenceRadiusMeters` (default `150`). Missing or invalid coordinates return `400 Bad Request`; coordinates outside the radius return `403 Forbidden`. If no geofence is configured, the check is skipped.
 
 ##### Response (`200 OK`)
 ```json

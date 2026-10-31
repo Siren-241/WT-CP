@@ -605,7 +605,7 @@ A heartbeat signal is transmitted from physical biometric hardware every 60 seco
 A Web Portal or Mobile App attendance session is initialized. A camera frame is verified against stored vector data.
 
 * **Headers:** `Authorization: Bearer <TOKEN>`, `Content-Type: multipart/form-data`
-* **Form Data:** `image: <binary_jpeg>`, `source: "WEB" | "MOBILE"`, `clientIp: "192.168.10.45"`, `wifiBssid: "00:14:22:01:23:45"`
+* **Form Data:** `image: <binary_jpeg>`, `source: "WEB" | "MOBILE"`, `clientIp: "192.168.10.45"`, `wifiBssid: "00:14:22:01:23:45"`, `locationLat: 18.52041`, `locationLng: 73.85672`
 * **Response (200 OK):**
 
 ```json
@@ -621,6 +621,8 @@ A Web Portal or Mobile App attendance session is initialized. A camera frame is 
 }
 
 ```
+
+* **Processing Rule:** When a geofence is configured (`geofenceLatitude` and `geofenceLongitude` are set), `locationLat` and `locationLng` are required and the employee must be within `geofenceRadiusMeters` of the configured center. Missing/invalid coordinates return `400 Bad Request`; coordinates outside the radius return `403 Forbidden`. If no geofence is configured, this check is skipped.
 
 ### `POST /api/v1/attendance/ping`
 

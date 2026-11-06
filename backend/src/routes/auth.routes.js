@@ -14,6 +14,7 @@ const router = Router();
 // Public routes
 router.route("/register").post(registerUser);
 router.route("/login").post(loginUser);
+router.route("/refresh").post(refreshAccessToken);
 router.route("/refresh-token").post(refreshAccessToken);
 
 // Secured routes

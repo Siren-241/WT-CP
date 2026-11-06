@@ -85,16 +85,21 @@ const router = createBrowserRouter([
 
       // ── Admin Module ───────────────────────────────────
       {
-        element: <RoleGuard allowedRoles={ADMIN_ROLES} />,
+        element: <RoleGuard allowedRoles={HR_ROLES} />,
         children: [
           {
             path: ROUTES.ADMIN.ROOT,
             element: <AdminLayout />,
             children: [
-              { index: true,                              element: <Navigate to={ROUTES.ADMIN.SYSTEM_SETTINGS} replace /> },
-              { path: ROUTES.ADMIN.SYSTEM_SETTINGS,      element: <SystemSettingsPage /> },
-              { path: ROUTES.ADMIN.USER_MANAGEMENT,      element: <UserManagementPage /> },
-              { path: ROUTES.ADMIN.AUDIT_LOGS,           element: <AuditLogPage /> },
+              { index: true, element: <Navigate to={ROUTES.ADMIN.SYSTEM_SETTINGS} replace /> },
+              { path: ROUTES.ADMIN.SYSTEM_SETTINGS, element: <SystemSettingsPage /> },
+              {
+                element: <RoleGuard allowedRoles={ADMIN_ROLES} />,
+                children: [
+                  { path: ROUTES.ADMIN.USER_MANAGEMENT, element: <UserManagementPage /> },
+                  { path: ROUTES.ADMIN.AUDIT_LOGS, element: <AuditLogPage /> },
+                ],
+              },
             ],
           },
         ],

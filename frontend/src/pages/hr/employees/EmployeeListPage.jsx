@@ -22,6 +22,9 @@ import {
   DollarSign,
   Phone,
   Mail,
+  Lock,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import './EmployeeListPage.css';
 
@@ -42,6 +45,7 @@ export default function EmployeeListPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingEmployee, setEditingEmployee] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [showPassword, setShowPassword] = useState(false);
 
   // Form State for Add Employee
   const nextCodeNum = 100 + employees.length + 1;
@@ -51,8 +55,9 @@ export default function EmployeeListPage() {
     lastName: '',
     email: '',
     phone: '',
-    department_code: departments[0]?.department_code || 'FACTORY',
-    shift_id: shifts[0]?.shift_code || 'MORN',
+    password: '',
+    department_code: departments[0]?.department_code || 'FA001',
+    shift_id: shifts[0]?.id || shifts[0]?.shift_code || '1b5ed5c4-ed51-4dcf-9107-96ae577c61d3',
     salary_type: 'Hourly',
     base_salary: 28.00,
     status: 'ACTIVE',
@@ -105,11 +110,18 @@ export default function EmployeeListPage() {
     if (!form.firstName.trim()) errs.firstName = 'First Name is required';
     if (!form.lastName.trim()) errs.lastName = 'Last Name is required';
     if (!form.email.trim()) errs.email = 'Corporate Email is required';
+    if (!editingEmployee) {
+      if (!form.password || !form.password.trim()) {
+        errs.password = 'Initial password is required';
+      } else if (form.password.length < 6) {
+        errs.password = 'Password must be at least 6 characters long';
+      }
+    }
     if (!form.base_salary || form.base_salary <= 0) errs.base_salary = 'Enter a valid positive salary';
     return errs;
   };
 
-  const handleSaveEmployee = (e) => {
+  const handleSaveEmployee = async (e) => {
     e.preventDefault();
     const errs = validateForm();
     if (Object.keys(errs).length > 0) {
@@ -118,35 +130,41 @@ export default function EmployeeListPage() {
     }
 
     const fullName = `${form.firstName.trim()} ${form.lastName.trim()}`;
-    const departmentChanged = editingEmployee
-      && normalizeDepartmentCode(editingEmployee.department_code) !== form.department_code;
     const newRecord = {
-      id: editingEmployee?.id || `emp-${Date.now()}`,
+      id: editingEmployee?.id || form.employee_code.trim().toUpperCase(),
       employee_code: form.employee_code.trim().toUpperCase(),
       name: fullName,
+      firstName: form.firstName.trim(),
+      lastName: form.lastName.trim(),
       email: form.email.trim().toLowerCase(),
       phone: form.phone.trim() || '+1 555-0100',
-      department_code: departmentChanged
-        ? getNextDepartmentEmployeeCode(form.department_code, employees)
-        : editingEmployee?.department_code || getNextDepartmentEmployeeCode(form.department_code, employees),
+      department_code: form.department_code,
+      departmentCode: form.department_code,
       shift_id: form.shift_id,
-      role: 'Factory Employee',
-      salary_type: form.salary_type,
-      base_salary: form.base_salary,
+      shiftId: form.shift_id,
+      role: 'EMPLOYEE',
+      salary_type: (form.salary_type || 'Hourly').toUpperCase(),
+      base_salary: Number(form.base_salary) || 28.00,
       status: form.status || 'ACTIVE',
+      ...(editingEmployee ? {} : { password: form.password.trim() }),
     };
 
-    if (editingEmployee) {
-      updateEmployee(editingEmployee.id, newRecord);
-      notify.success(`Employee ${newRecord.employee_code} updated successfully.`);
-    } else {
-      addEmployee(newRecord);
-      notify.success(`Employee ${newRecord.employee_code} (${newRecord.name}) added successfully!`);
+    try {
+      if (editingEmployee) {
+        await updateEmployee(editingEmployee.id, newRecord);
+        notify.success(`Employee ${newRecord.employee_code} updated successfully.`);
+      } else {
+        await addEmployee(newRecord);
+        notify.success(`Employee ${newRecord.employee_code} (${newRecord.name}) added successfully!`);
+      }
+      setIsModalOpen(false);
+      setEditingEmployee(null);
+      setForm(initialForm);
+      setFormErrors({});
+      setShowPassword(false);
+    } catch (err) {
+      notify.error(err.message || 'Failed to save employee to database');
     }
-    setIsModalOpen(false);
-    setEditingEmployee(null);
-    setForm(initialForm);
-    setFormErrors({});
   };
 
   const openEditEmployee = (employee) => {
@@ -159,6 +177,7 @@ export default function EmployeeListPage() {
       lastName: lastParts.join(' '),
       email: employee.email || '',
       phone: employee.phone || '',
+      password: '',
       department_code: normalizeDepartmentCode(employee.department_code),
       shift_id: employee.shift_id,
       salary_type: employee.salary_type || 'Hourly',
@@ -166,6 +185,7 @@ export default function EmployeeListPage() {
       status: employee.status || 'ACTIVE',
     });
     setFormErrors({});
+    setShowPassword(false);
     setIsModalOpen(true);
   };
 
@@ -189,7 +209,9 @@ export default function EmployeeListPage() {
             setForm({
               ...initialForm,
               employee_code: `EMP-0${100 + employees.length + 1}`,
+              password: '',
             });
+            setShowPassword(false);
             setIsModalOpen(true);
           }}
         >
@@ -490,6 +512,78 @@ export default function EmployeeListPage() {
               </div>
             </div>
 
+            {/* Password Section: Initial password on creation only; locked on edit */}
+            {!editingEmployee ? (
+              <div className="emp-form-grid__full">
+                <label className="form-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span>Initial Account Password <span className="text-rose">*</span></span>
+                  <span style={{ fontSize: '11px', color: 'var(--color-text-muted)', fontWeight: 400 }}>
+                    Admin sets once; only employee can change later
+                  </span>
+                </label>
+                <div className="input-with-icon" style={{ position: 'relative' }}>
+                  <Lock size={15} className="input-icon" />
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    name="password"
+                    className={`form-input has-icon ${formErrors.password ? 'form-input--error' : ''}`}
+                    value={form.password}
+                    onChange={handleFormChange}
+                    placeholder="Min. 6 characters (e.g. TempPass2026!)"
+                    autoComplete="new-password"
+                    style={{ paddingRight: '40px' }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    style={{
+                      position: 'absolute',
+                      right: '10px',
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      background: 'none',
+                      border: 'none',
+                      color: 'var(--color-text-muted)',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      padding: '4px',
+                    }}
+                  >
+                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+                {formErrors.password ? (
+                  <span className="form-error">{formErrors.password}</span>
+                ) : (
+                  <span className="form-help-text" style={{ fontSize: '11px', color: 'var(--color-text-muted)', marginTop: '4px', display: 'block' }}>
+                    Super Admin creates this password once. For security &amp; privacy, only the employee can change it afterwards.
+                  </span>
+                )}
+              </div>
+            ) : (
+              <div className="emp-form-grid__full" style={{
+                background: 'rgba(99, 102, 241, 0.06)',
+                border: '1px solid rgba(99, 102, 241, 0.2)',
+                borderRadius: 'var(--radius-lg)',
+                padding: '12px 16px',
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: '12px',
+              }}>
+                <Lock size={18} style={{ color: 'var(--color-primary)', marginTop: '2px', flexShrink: 0 }} />
+                <div>
+                  <div style={{ fontWeight: 600, fontSize: '13px', color: 'var(--color-text-primary)' }}>
+                    Password Management Restriction
+                  </div>
+                  <div style={{ fontSize: '12px', color: 'var(--color-text-secondary)', marginTop: '2px', lineHeight: 1.4 }}>
+                    Passwords are encrypted and managed exclusively by the employee. As Super Admin, you set the initial password only during creation. Once registered, administrators cannot view or modify it; only the employee can update their password from their profile account.
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* 7. Assigned Shift ID */}
             <div>
               <label className="form-label">
@@ -502,8 +596,8 @@ export default function EmployeeListPage() {
                 onChange={handleFormChange}
               >
                 {shifts.map((s) => (
-                  <option key={s.id} value={s.shift_code}>
-                    {s.shift_code} ({s.name})
+                  <option key={s.id} value={s.id}>
+                    {s.name} ({s.shift_code || s.name})
                   </option>
                 ))}
               </select>

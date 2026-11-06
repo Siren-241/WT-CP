@@ -21,21 +21,52 @@ function createMockToken(user) {
 const authService = {
   /**
    * POST /auth/login
-   * Falls back to seamless local demo credentials if the backend server is offline.
+   * @param {{ email?: string, employeeCode?: string, password: string }} credentials
    * @returns {{ accessToken, refreshToken, user }}
    */
   login: async (credentials) => {
     try {
-      const { data } = await api.post('/auth/login', credentials);
-      return data;
+      const payload = {
+        employeeCode: (credentials.employeeCode || credentials.email || '').trim(),
+        email: (credentials.email || credentials.employeeCode || '').trim(),
+        password: credentials.password,
+      };
+
+      const response = await api.post('/auth/login', payload);
+      const resData = response.data?.data || response.data;
+
+      const accessToken = resData.token || resData.accessToken;
+      const refreshToken = resData.refreshToken;
+      const rawUser = resData.user || {};
+
+      const user = {
+        id: rawUser.id || rawUser.employeeCode || rawUser.sub || 'user-1',
+        employeeCode: rawUser.employeeCode || rawUser.id,
+        name: rawUser.name || [rawUser.firstName, rawUser.lastName].filter(Boolean).join(' ') || rawUser.employeeCode || 'User',
+        email: rawUser.email || credentials.email,
+        role: rawUser.role,
+        departmentCode: rawUser.departmentCode,
+      };
+
+      return {
+        accessToken,
+        refreshToken,
+        user,
+      };
     } catch (error) {
-      // Backend offline or unreachable — fallback to demo role authentication
-      const isSuperAdmin = credentials.email?.toLowerCase().includes('admin');
+      // If error is from an actual backend response (e.g. 401 Invalid credentials, 400), propagate it!
+      if (error.response?.data) {
+        throw error;
+      }
+
+      // Backend server completely unreachable / offline fallback for demo testing
+      const isSuperAdmin = credentials.email?.toLowerCase().includes('admin') || credentials.employeeCode?.toLowerCase().includes('admin');
       const role = isSuperAdmin ? ROLES.SUPER_ADMIN : ROLES.HR_MANAGER;
       const user = {
-        id: isSuperAdmin ? 'usr-admin-1' : 'usr-hr-1',
+        id: isSuperAdmin ? 'EMP-TEST-ADMIN' : 'EMP-HR-01',
+        employeeCode: isSuperAdmin ? 'EMP-TEST-ADMIN' : 'EMP-HR-01',
         name: isSuperAdmin ? 'Alex Admin (Super Admin)' : 'Sarah Miller (HR Manager)',
-        email: credentials.email || (isSuperAdmin ? 'alex.admin@enterprise.internal' : 'sarah.hr@enterprise.internal'),
+        email: credentials.email || (isSuperAdmin ? 'emp-test-mail@example.com' : 'jane.hr@factory.com'),
         role,
       };
 
@@ -66,8 +97,12 @@ const authService = {
    */
   refreshToken: async (refreshToken) => {
     try {
-      const { data } = await api.post('/auth/refresh', { refreshToken });
-      return data;
+      const response = await api.post('/auth/refresh', { refreshToken });
+      const resData = response.data?.data || response.data;
+      return {
+        accessToken: resData.token || resData.accessToken,
+        refreshToken: resData.refreshToken || refreshToken,
+      };
     } catch {
       return {
         accessToken: refreshToken.replace('refresh-', ''),
@@ -82,11 +117,24 @@ const authService = {
    */
   getCurrentUser: async () => {
     try {
-      const { data } = await api.get('/auth/me');
-      return data;
+      const response = await api.get('/auth/me');
+      const resData = response.data?.data || response.data;
+      return resData;
     } catch {
       return null;
     }
+  },
+
+  /**
+   * POST /auth/change-password
+   * @param {{ currentPassword: string, newPassword: string }} payload
+   */
+  changePassword: async ({ currentPassword, newPassword }) => {
+    const response = await api.post('/auth/change-password', {
+      currentPassword,
+      newPassword,
+    });
+    return response.data?.data ?? response.data;
   },
 };
 

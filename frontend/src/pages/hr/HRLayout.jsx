@@ -21,7 +21,6 @@ const HR_NAV = [
     label: 'System & Killswitch',
     icon: <SlidersHorizontal size={18} />,
     to: ROUTES.ADMIN.SYSTEM_SETTINGS,
-    adminOnly: true,
     children: [
       {
         label: 'System Settings & Mobile Killswitch',
@@ -30,10 +29,12 @@ const HR_NAV = [
       {
         label: 'Security & Role Management',
         to: ROUTES.ADMIN.USER_MANAGEMENT,
+        adminOnly: true,
       },
       {
         label: 'Factory Audit & Security Logs',
         to: ROUTES.ADMIN.AUDIT_LOGS,
+        adminOnly: true,
       },
     ],
   },
@@ -43,7 +44,12 @@ export default function HRLayout() {
   const { role } = useAuth();
   const isSuperAdmin = role === ROLES.SUPER_ADMIN;
 
-  const filteredNav = HR_NAV.filter(item => !item.adminOnly || isSuperAdmin);
+  const filteredNav = HR_NAV
+    .filter(item => !item.adminOnly || isSuperAdmin)
+    .map(item => ({
+      ...item,
+      children: item.children ? item.children.filter(c => !c.adminOnly || isSuperAdmin) : undefined,
+    }));
 
   return <AppShell navItems={filteredNav} sidebarTitle="Factory Attendance" />;
 }

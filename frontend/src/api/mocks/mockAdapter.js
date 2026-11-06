@@ -431,12 +431,45 @@ export function mockAdapter(config) {
       return fail('Shift not found', 404);
     }
 
-    // POST /shifts — RESTRICTED TO EXACT 3 SHIFTS
+    // POST /shifts — CREATE NEW SHIFT
     if (method === 'POST' && path === '/shifts') {
-      return fail(
-        'Creation of additional shift types is restricted. Factory operates strictly with Morning, Evening, and General shifts.',
-        400
+      const shiftName = body.shiftName || body.name;
+      if (!shiftName) {
+        return fail('Shift name is required', 400);
+      }
+      const newShift = {
+        id: `shift-${Date.now()}`,
+        name: shiftName,
+        shift_code: body.shift_code || shiftName.slice(0, 4).toUpperCase(),
+        startTime: body.startTime || '06:00',
+        endTime: body.endTime || '14:00',
+        breakDurationMins: Number(body.breakDurationMinutes || body.breakDurationMins || 30),
+        overtimeBufferMins: Number(body.otLimitBufferMinutes || body.overtimeBufferMins || 15),
+        maxOtHours: Number(body.maxOtHours || 4),
+        description: body.description || 'Configured shift schedule.',
+      };
+      shifts.push(newShift);
+      persist('shifts', shifts);
+      return respond(newShift);
+    }
+
+    // DELETE /shifts/:id — DELETE SHIFT
+    if (method === 'DELETE' && shiftMatch) {
+      const id = shiftMatch[1];
+      const idx = shifts.findIndex(
+        (s) => s.id === id || s.shift_code === normalizeShiftCode(id)
       );
+      if (idx === -1) return fail('Shift not found', 404);
+      const [removed] = shifts.splice(idx, 1);
+      persist('shifts', shifts);
+      employees.forEach((e) => {
+        if (e.shift_id === id || normalizeShiftCode(e.shift_id) === removed.shift_code) {
+          e.shift_id = null;
+          e.shiftId = null;
+        }
+      });
+      persist('employees', employees);
+      return respond({ id: removed.id, shiftName: removed.name });
     }
 
     // PUT /shifts/:id — UPDATE SHIFT TIMINGS

@@ -3,6 +3,7 @@ import { useAttendanceSystem } from '@context/AttendanceSystemContext';
 import { useNotification } from '@context/NotificationContext';
 import Card from '@components/common/Card';
 import Modal from '@components/feedback/Modal';
+import ConfirmDialog from '@components/feedback/ConfirmDialog';
 import Badge from '@components/common/Badge';
 import Avatar from '@components/common/Avatar';
 import {
@@ -23,6 +24,7 @@ import {
   ArrowRightLeft,
   CheckSquare,
   Square,
+  Trash2,
 } from 'lucide-react';
 import './ShiftListPage.css';
 
@@ -33,6 +35,7 @@ export default function ShiftListPage() {
     employees,
     addShift,
     updateShiftTiming,
+    deleteShift,
     assignEmployeesToShift,
     reassignEmployeeShift,
   } = useAttendanceSystem();
@@ -41,6 +44,24 @@ export default function ShiftListPage() {
   const [search, setSearch] = useState('');
   const [deptFilter, setDeptFilter] = useState('');
   const [shiftFilter, setShiftFilter] = useState('');
+
+  // ── Modal: Delete Shift Target ──
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [isDeletingShift, setIsDeletingShift] = useState(false);
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setIsDeletingShift(true);
+    try {
+      await deleteShift(deleteTarget.id || deleteTarget.shift_code);
+      notify.success(`Shift "${deleteTarget.name}" deleted successfully.`);
+      setDeleteTarget(null);
+    } catch (err) {
+      notify.error(err.message || 'Failed to delete shift');
+    } finally {
+      setIsDeletingShift(false);
+    }
+  };
 
   // ── Modal 1: Add Shift ──
   const [isAddShiftModalOpen, setIsAddShiftModalOpen] = useState(false);
@@ -107,7 +128,7 @@ export default function ShiftListPage() {
     return errors;
   };
 
-  const handleAddShift = (e) => {
+  const handleAddShift = async (e) => {
     e.preventDefault();
     const errors = validateShiftForm(addShiftForm, true);
     if (Object.keys(errors).length > 0) {
@@ -117,7 +138,7 @@ export default function ShiftListPage() {
 
     setIsSavingAddShift(true);
     try {
-      addShift({
+      await addShift({
         ...addShiftForm,
         shift_code: addShiftForm.shift_code.trim().toUpperCase(),
       });
@@ -148,16 +169,26 @@ export default function ShiftListPage() {
   };
 
   // Quick Open Assign Modal for a specific shift
-  const openAssignModal = (shiftCode = 'MORN') => {
-    const code = normalizeShiftCode(shiftCode);
-    setAssignTargetShift(code);
+  const openAssignModal = (shiftCodeOrId = 'MORN') => {
+    const sObj = shifts.find((s) => s.id === shiftCodeOrId || s.shift_code === shiftCodeOrId || s.name === shiftCodeOrId) || shifts[0];
+    const targetKey = sObj?.id || shiftCodeOrId;
+    setAssignTargetShift(targetKey);
     setAssignDeptFilter('');
     setAssignSearch('');
     // Pre-populate with currently assigned employees
     const currentlyAssigned = new Set(
       employees
-        .filter((e) => normalizeShiftCode(e.shift_id) === code && e.status !== 'TERMINATED')
-        .map((e) => e.id)
+        .filter((e) => {
+          if (e.status === 'TERMINATED') return false;
+          const eShift = e.shift_id || e.shiftId;
+          return (
+            eShift === targetKey ||
+            eShift === sObj?.id ||
+            eShift === sObj?.name ||
+            (sObj?.shift_code && eShift === sObj?.shift_code)
+          );
+        })
+        .map((e) => e.employee_code || e.id)
     );
     setSelectedEmployees(currentlyAssigned);
     setIsAssignModalOpen(true);
@@ -208,14 +239,12 @@ export default function ShiftListPage() {
     e.preventDefault();
     setIsSavingAssign(true);
     try {
-      const targetCode = normalizeShiftCode(assignTargetShift);
       const employeeIds = [...selectedEmployees];
-
-      assignEmployeesToShift(targetCode, employeeIds);
-      const targetShiftObj = shifts.find((s) => s.shift_code === targetCode);
+      await assignEmployeesToShift(assignTargetShift, employeeIds);
+      const targetShiftObj = shifts.find((s) => s.id === assignTargetShift || s.shift_code === assignTargetShift);
 
       notify.success(
-        `Updated assignments: ${employeeIds.length} employee(s) assigned to ${targetShiftObj?.name || targetCode}.`
+        `Updated assignments: ${employeeIds.length} employee(s) assigned to ${targetShiftObj?.name || 'shift'}.`
       );
       setIsAssignModalOpen(false);
     } catch (err) {
@@ -226,16 +255,14 @@ export default function ShiftListPage() {
   };
 
   // Handle Instant Inline Shift Reassignment for an individual employee
-  const handleInlineReassign = async (empId, newShiftCode) => {
+  const handleInlineReassign = async (empCodeOrId, newShiftId) => {
     try {
-      const code = normalizeShiftCode(newShiftCode);
-      reassignEmployeeShift(empId, code);
-
-      const targetShiftObj = shifts.find((s) => s.shift_code === code);
-      const emp = employees.find((e) => e.id === empId);
+      await assignEmployeesToShift(newShiftId, [empCodeOrId]);
+      const targetShiftObj = shifts.find((s) => s.id === newShiftId);
+      const emp = employees.find((e) => (e.employee_code || e.id) === empCodeOrId);
 
       notify.success(
-        `Reassigned ${emp?.name || 'Worker'} to ${targetShiftObj?.name || code} (${targetShiftObj?.startTime} – ${targetShiftObj?.endTime}).`
+        `Reassigned ${emp?.name || 'Worker'} to ${targetShiftObj?.name || 'shift'}.`
       );
     } catch (err) {
       notify.error(err.message || 'Failed to reassign shift');
@@ -278,10 +305,14 @@ export default function ShiftListPage() {
     });
   }, [employees, assignSearch, assignDeptFilter]);
 
-  const toggleModalEmployee = (empId) => {
+  const toggleModalEmployee = (code) => {
     setSelectedEmployees((prev) => {
       const next = new Set(prev);
-      next.has(empId) ? next.delete(empId) : next.add(empId);
+      if (next.has(code)) {
+        next.delete(code);
+      } else {
+        next.add(code);
+      }
       return next;
     });
   };
@@ -289,7 +320,7 @@ export default function ShiftListPage() {
   const selectAllModalFiltered = () => {
     setSelectedEmployees((prev) => {
       const next = new Set(prev);
-      assignModalFilteredEmployees.forEach((e) => next.add(e.id));
+      assignModalFilteredEmployees.forEach((e) => next.add(e.employee_code || e.id));
       return next;
     });
   };
@@ -297,7 +328,10 @@ export default function ShiftListPage() {
   const deselectAllModalFiltered = () => {
     setSelectedEmployees((prev) => {
       const next = new Set(prev);
-      assignModalFilteredEmployees.forEach((e) => next.delete(e.id));
+      assignModalFilteredEmployees.forEach((e) => {
+        next.delete(e.employee_code || e.id);
+        next.delete(e.id);
+      });
       return next;
     });
   };
@@ -343,73 +377,105 @@ export default function ShiftListPage() {
 
       {/* ── SHIFT SUMMARY CARDS ── */}
       <div className="shift-summary-grid">
-        {shifts.map((shift) => {
-          const code = normalizeShiftCode(shift.shift_code || shift.id);
-          const cardType =
-            code === 'MORN' ? 'morning' : code === 'EVE' ? 'evening' : 'general';
-
-          return (
-            <div key={shift.id || code} className={`shift-card shift-card--${cardType}`}>
-              <div>
-                <div className="shift-card__top">
-                  <div className="shift-card__icon-wrap">{getShiftIcon(code)}</div>
-                  <span className="shift-card__badge">{code}</span>
-                </div>
-
-                <h3 className="shift-card__name">{shift.name}</h3>
-
-                <div className="shift-card__time">
-                  <Clock size={15} />
-                  <span>
-                    {shift.startTime} – {shift.endTime}
-                  </span>
-                </div>
-
-                <p style={{ fontSize: '13px', color: 'var(--color-text-secondary)', marginBottom: 'var(--space-3)', lineHeight: 1.4 }}>
-                  {shift.description || 'Core factory operational shift.'}
-                </p>
-
-                <div className="shift-card__stats">
-                  <div className="shift-card__stat-item">
-                    <span>Assigned Workforce</span>
-                    <span className="shift-card__stat-val">
-                      {shift.activeWorkers ?? 0} Workers
-                    </span>
-                  </div>
-                  <div className="shift-card__stat-item">
-                    <span>Break Duration</span>
-                    <span className="shift-card__stat-val">
-                      {shift.breakDurationMins || 30} mins
-                    </span>
-                  </div>
-                  <div className="shift-card__stat-item">
-                    <span>OT Grace Buffer</span>
-                    <span className="shift-card__stat-val">
-                      +{shift.overtimeBufferMins || 15}m
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="shift-card__actions">
-                <button
-                  className="btn btn--primary btn--sm"
-                  style={{ flex: 1 }}
-                  onClick={() => openAssignModal(code)}
-                >
-                  <UserPlus size={14} /> Assign Staff
-                </button>
-                <button
-                  className="btn btn--outline btn--sm"
-                  onClick={() => openTimingModal(shift)}
-                  title="Configure start and end timings"
-                >
-                  <Edit2 size={14} /> Timings
-                </button>
-              </div>
+        {shifts.length === 0 ? (
+          <div className="shift-summary-empty">
+            <AlertCircle size={32} className="text-amber" />
+            <div style={{ fontWeight: 600, fontSize: '15px', color: 'var(--color-text-primary)' }}>
+              No Shifts Configured
             </div>
-          );
-        })}
+            <p style={{ fontSize: '13px', color: 'var(--color-text-muted)' }}>
+              Click &quot;+ Add Shift&quot; above to create and configure a work shift.
+            </p>
+          </div>
+        ) : (
+          shifts.map((shift) => {
+            const code = normalizeShiftCode(shift.shift_code || shift.name);
+            const cardType =
+              code === 'MORN' ? 'morning' : code === 'EVE' ? 'evening' : 'general';
+
+            const activeCount = employees.filter((emp) => {
+              if (emp.status === 'TERMINATED') return false;
+              const empShift = emp.shift_id || emp.shiftId;
+              return (
+                empShift === shift.id ||
+                empShift === shift.shift_code ||
+                empShift === shift.name
+              );
+            }).length;
+
+            return (
+              <div key={shift.id || code} className={`shift-card shift-card--${cardType}`}>
+                <div>
+                  <div className="shift-card__top">
+                    <div className="shift-card__icon-wrap">{getShiftIcon(code)}</div>
+                    <span className="shift-card__badge">{code}</span>
+                  </div>
+
+                  <h3 className="shift-card__name">{shift.name}</h3>
+
+                  <div className="shift-card__time">
+                    <Clock size={15} />
+                    <span>
+                      {shift.startTime} – {shift.endTime}
+                    </span>
+                  </div>
+
+                  <p style={{ fontSize: '13px', color: 'var(--color-text-secondary)', marginBottom: 'var(--space-3)', lineHeight: 1.4 }}>
+                    {shift.description || 'Core factory operational shift.'}
+                  </p>
+
+                  <div className="shift-card__stats">
+                    <div className="shift-card__stat-item">
+                      <span>Assigned Workforce</span>
+                      <span className="shift-card__stat-val">
+                        {activeCount} Workers
+                      </span>
+                    </div>
+                    <div className="shift-card__stat-item">
+                      <span>Break Duration</span>
+                      <span className="shift-card__stat-val">
+                        {shift.breakDurationMins || 30} mins
+                      </span>
+                    </div>
+                    <div className="shift-card__stat-item">
+                      <span>OT Grace Buffer</span>
+                      <span className="shift-card__stat-val">
+                        +{shift.overtimeBufferMins || 15}m
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="shift-card__actions">
+                  <button
+                    className="btn btn--primary btn--sm"
+                    style={{ flex: 1 }}
+                    onClick={() => openAssignModal(shift.id || code)}
+                  >
+                    <UserPlus size={14} /> Assign Staff
+                  </button>
+                  <button
+                    className="btn btn--outline btn--sm"
+                    onClick={() => openTimingModal(shift)}
+                    title="Configure start and end timings"
+                  >
+                    <Edit2 size={14} /> Timings
+                  </button>
+                  <button
+                    type="button"
+                    id={`delete-shift-${(shift.id || code).toLowerCase()}-btn`}
+                    className="btn btn--outline btn--sm shift-card__delete-btn"
+                    onClick={() => setDeleteTarget(shift)}
+                    title={`Delete ${shift.name}`}
+                    aria-label={`Delete ${shift.name}`}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              </div>
+            );
+          })
+        )}
       </div>
 
       {/* ── 2. FILTER & CONTROLS TOOLBAR ── */}
@@ -490,8 +556,9 @@ export default function ShiftListPage() {
               ) : (
                 filteredEmployees.map((emp) => {
                   const empDept = normalizeDepartmentCode(emp.department_code || emp.department);
-                  const empShift = normalizeShiftCode(emp.shift_id);
-                  const shiftObj = shifts.find((s) => s.shift_code === empShift) || FACTORY_SHIFTS[0];
+                  const shiftObj = shifts.find(
+                    (s) => s.id === (emp.shift_id || emp.shiftId) || s.shift_code === (emp.shift_id || emp.shiftId) || s.name === (emp.shift_id || emp.shiftId)
+                  );
 
                   return (
                     <tr key={emp.id} className="dt__row">
@@ -525,7 +592,7 @@ export default function ShiftListPage() {
                       {/* Assigned Shift */}
                       <td className="dt__td">
                         <span className="shift-table-text">
-                          {shiftObj?.name || empShift}
+                          {shiftObj?.name || 'Unassigned'}
                         </span>
                       </td>
 
@@ -534,11 +601,12 @@ export default function ShiftListPage() {
                         <select
                           className="form-input form-select"
                           style={{ width: '190px', padding: '4px 8px', fontSize: '12px' }}
-                          value={empShift}
-                          onChange={(e) => handleInlineReassign(emp.id, e.target.value)}
+                          value={shiftObj?.id || ''}
+                          onChange={(e) => handleInlineReassign(emp.employee_code || emp.id, e.target.value)}
                         >
+                          <option value="">Unassigned</option>
                           {shifts.map((shift) => (
-                            <option key={shift.shift_code} value={shift.shift_code}>
+                            <option key={shift.id} value={shift.id}>
                               {shift.name} ({shift.startTime} - {shift.endTime})
                             </option>
                           ))}
@@ -833,17 +901,26 @@ export default function ShiftListPage() {
               onChange={(e) => {
                 const newTarget = e.target.value;
                 setAssignTargetShift(newTarget);
-                // Pre-populate with currently assigned employees for this newly selected shift
+                const sObj = shifts.find((s) => s.id === newTarget || s.shift_code === newTarget || s.name === newTarget);
                 const current = new Set(
                   employees
-                    .filter((emp) => normalizeShiftCode(emp.shift_id) === newTarget && emp.status !== 'TERMINATED')
-                    .map((emp) => emp.id)
+                    .filter((emp) => {
+                      if (emp.status === 'TERMINATED') return false;
+                      const empShift = emp.shift_id || emp.shiftId;
+                      return (
+                        empShift === newTarget ||
+                        empShift === sObj?.id ||
+                        empShift === sObj?.name ||
+                        (sObj?.shift_code && empShift === sObj?.shift_code)
+                      );
+                    })
+                    .map((emp) => emp.employee_code || emp.id)
                 );
                 setSelectedEmployees(current);
               }}
             >
               {shifts.map((shift) => (
-                <option key={shift.shift_code} value={shift.shift_code}>
+                <option key={shift.id || shift.shift_code} value={shift.id || shift.shift_code}>
                   {shift.name} ({shift.startTime} – {shift.endTime})
                 </option>
               ))}
@@ -917,9 +994,13 @@ export default function ShiftListPage() {
               </div>
             ) : (
               assignModalFilteredEmployees.map((emp) => {
-                const isChecked = selectedEmployees.has(emp.id);
+                const empCode = emp.employee_code || emp.id;
+                const isChecked = selectedEmployees.has(empCode) || selectedEmployees.has(emp.id);
                 const deptCode = normalizeDepartmentCode(emp.department_code || emp.department);
-                const currentShift = normalizeShiftCode(emp.shift_id);
+                const currentShiftObj = shifts.find(
+                  (s) => s.id === (emp.shift_id || emp.shiftId) || s.name === (emp.shift_id || emp.shiftId) || s.shift_code === (emp.shift_id || emp.shiftId)
+                );
+                const currentShiftName = currentShiftObj?.name || 'Unassigned';
 
                 return (
                   <label
@@ -931,21 +1012,21 @@ export default function ShiftListPage() {
                     <input
                       type="checkbox"
                       checked={isChecked}
-                      onChange={() => toggleModalEmployee(emp.id)}
+                      onChange={() => toggleModalEmployee(empCode)}
                     />
                     <Avatar name={emp.name} size="sm" />
                     <div style={{ flex: 1 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                         <span style={{ fontWeight: 600, fontSize: '13px' }}>{emp.name}</span>
                         <code style={{ fontSize: '11px', background: 'var(--color-surface-sunken)', padding: '1px 5px', borderRadius: '3px' }}>
-                          {emp.employee_code || emp.id}
+                          {empCode}
                         </code>
                         <span style={{ fontSize: '11px', color: 'var(--color-text-muted)' }}>
                           · {getDepartmentName(deptCode)}
                         </span>
                       </div>
                       <span style={{ fontSize: '12px', color: 'var(--color-text-muted)', display: 'block' }}>
-                        {emp.role} {emp.shift_id && `(Current: ${currentShift})`}
+                        {emp.role} {emp.shift_id ? `(Current: ${currentShiftName})` : '(No Shift Assigned)'}
                       </span>
                     </div>
                   </label>
@@ -955,6 +1036,22 @@ export default function ShiftListPage() {
           </div>
         </form>
       </Modal>
+
+      {/* ── MODAL 4: CONFIRM DELETE SHIFT ── */}
+      <ConfirmDialog
+        isOpen={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={handleConfirmDelete}
+        title="Delete Shift?"
+        message={
+          deleteTarget
+            ? `Are you sure you want to delete "${deleteTarget.name}" (${deleteTarget.startTime} – ${deleteTarget.endTime})? Employees currently assigned to this shift will become unassigned.`
+            : ''
+        }
+        confirmLabel="Delete Shift"
+        danger
+        isLoading={isDeletingShift}
+      />
     </div>
   );
 }

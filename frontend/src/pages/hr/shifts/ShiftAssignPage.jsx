@@ -41,11 +41,17 @@ export default function ShiftAssignPage() {
         setEmployees(empList);
 
         // Pre-select employees assigned to this shift
-        const targetCode = normalizeShiftCode(shiftData.shift_code || shiftData.id);
+        const targetShiftId = shiftData.id;
+        const targetShiftCode = normalizeShiftCode(shiftData.shift_code || shiftData.name);
         const initialSelected = new Set(
           empList
-            .filter((e) => normalizeShiftCode(e.shift_id) === targetCode)
-            .map((e) => e.id)
+            .filter((e) => (
+              e.shift_id === targetShiftId ||
+              e.shiftId === targetShiftId ||
+              e.shift_id === shiftData.shift_code ||
+              normalizeShiftCode(e.shift_id) === targetShiftCode
+            ))
+            .map((e) => e.employee_code || e.id)
         );
         setSelected(initialSelected);
       } catch (err) {

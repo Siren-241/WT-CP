@@ -6,8 +6,15 @@ const employeeService = {
    * @returns {{ data: Employee[], total, page, totalPages }}
    */
   getEmployees: async (params = {}) => {
-    const { data } = await api.get('/employees', { params });
-    return data;
+    const response = await api.get('/employees', { params });
+    const payload = response.data?.data ?? response.data;
+    const pagination = response.data?.meta?.pagination;
+    return {
+      data: Array.isArray(payload) ? payload : [],
+      total: pagination?.totalRecords ?? (Array.isArray(payload) ? payload.length : 0),
+      page: pagination?.currentPage ?? 1,
+      totalPages: pagination?.totalPages ?? 1,
+    };
   },
 
   /**
@@ -15,8 +22,8 @@ const employeeService = {
    * @returns {Employee}
    */
   getEmployee: async (id) => {
-    const { data } = await api.get(`/employees/${id}`);
-    return data;
+    const response = await api.get(`/employees/${id}`);
+    return response.data?.data ?? response.data;
   },
 
   /**
@@ -25,8 +32,8 @@ const employeeService = {
    * @returns {Employee}
    */
   createEmployee: async (payload) => {
-    const { data } = await api.post('/employees', payload);
-    return data;
+    const response = await api.post('/employees', payload);
+    return response.data?.data ?? response.data;
   },
 
   /**
@@ -36,15 +43,16 @@ const employeeService = {
    * @returns {Employee}
    */
   updateEmployee: async (id, payload) => {
-    const { data } = await api.put(`/employees/${id}`, payload);
-    return data;
+    const response = await api.put(`/employees/${id}`, payload);
+    return response.data?.data ?? response.data;
   },
 
   /**
    * DELETE /employees/:id
    */
   deleteEmployee: async (id) => {
-    await api.delete(`/employees/${id}`);
+    const response = await api.delete(`/employees/${id}`);
+    return response.data?.data ?? response.data;
   },
 };
 

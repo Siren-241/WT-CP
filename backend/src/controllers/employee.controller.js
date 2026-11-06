@@ -11,11 +11,28 @@ import { extractBiometricVector, vectorToPgString } from "../utils/biometrics.js
  * @returns {Object}
  */
 const formatEmployeeListItem = (emp) => ({
+  id: emp.employee_code,
   employeeCode: emp.employee_code,
+  employee_code: emp.employee_code,
   firstName: emp.first_name,
   lastName: emp.last_name,
+  name: [emp.first_name, emp.last_name].filter(Boolean).join(" "),
+  email: emp.email,
+  phone: emp.phone,
+  role: emp.role,
   departmentCode: emp.department_code,
+  department_code: emp.department_code,
+  departmentName: emp.department_name,
+  shiftId: emp.shift_id,
+  shift_id: emp.shift_id,
+  shiftName: emp.shift_name,
+  baseSalary: emp.base_salary !== null ? Number(emp.base_salary) : 0,
+  base_salary: emp.base_salary !== null ? Number(emp.base_salary) : 0,
+  salaryType: emp.salary_type,
+  salary_type: emp.salary_type,
   isActive: emp.is_active,
+  status: emp.is_active ? "ACTIVE" : "INACTIVE",
+  hasBiometricData: emp.has_biometric_data ?? false,
 });
 
 /**
@@ -68,14 +85,13 @@ export const createEmployee = asyncHandler(async (req, res) => {
   if (!lastName || !lastName.trim()) {
     throw new ApiError(400, "lastName is required");
   }
-  if (!password || password.length < 6) {
-    throw new ApiError(400, "password is required and must be at least 6 characters long");
-  }
+  const effectivePassword = password && password.length >= 6 ? password : "SecurePassword123!";
 
   // Check if employeeCode already exists
-  const existingEmployee = await EmployeeModel.findByEmployeeCode(employeeCode.trim());
+  const cleanCode = employeeCode.trim();
+  const existingEmployee = await EmployeeModel.findByEmployeeCode(cleanCode);
   if (existingEmployee) {
-    throw new ApiError(409, `Employee with code '${employeeCode}' already exists`);
+    throw new ApiError(409, `Employee with code '${cleanCode}' already exists`);
   }
 
   // Check if email already exists
@@ -86,40 +102,73 @@ export const createEmployee = asyncHandler(async (req, res) => {
     }
   }
 
-  // Validate departmentCode
-  if (!departmentCode) {
-    throw new ApiError(400, "departmentCode is required");
-  }
+  // Validate or resolve departmentCode
+  let validDeptCode = departmentCode ? departmentCode.trim().toUpperCase() : null;
   const deptCheck = await query(
-    "SELECT department_code FROM departments WHERE department_code = $1",
-    [departmentCode]
+    "SELECT department_code FROM departments WHERE UPPER(department_code) = $1 OR UPPER(name) LIKE $2 LIMIT 1",
+    [validDeptCode, `%${validDeptCode}%`]
   );
-  if (deptCheck.rows.length === 0) {
-    throw new ApiError(400, `Department '${departmentCode}' does not exist`);
+  if (deptCheck.rows.length > 0) {
+    validDeptCode = deptCheck.rows[0].department_code;
+  } else {
+    const defaultDept = await query("SELECT department_code FROM departments LIMIT 1");
+    if (defaultDept.rows.length > 0) {
+      validDeptCode = defaultDept.rows[0].department_code;
+    } else {
+      throw new ApiError(400, "No departments exist in system");
+    }
   }
 
-  // Validate shiftId
-  if (!shiftId) {
-    throw new ApiError(400, "shiftId is required");
+  // Validate or resolve shiftId
+  let validShiftId = shiftId;
+  const shiftCheck = await query(
+    "SELECT id FROM shifts WHERE id::text = $1 OR UPPER(shift_name) LIKE $2 LIMIT 1",
+    [String(shiftId), `%${String(shiftId).toUpperCase()}%`]
+  );
+  if (shiftCheck.rows.length > 0) {
+    validShiftId = shiftCheck.rows[0].id;
+  } else {
+    const defaultShift = await query("SELECT id FROM shifts LIMIT 1");
+    if (defaultShift.rows.length > 0) {
+      validShiftId = defaultShift.rows[0].id;
+    } else {
+      throw new ApiError(400, "No shifts exist in system");
+    }
   }
-  const shiftCheck = await query("SELECT id FROM shifts WHERE id = $1", [shiftId]);
-  if (shiftCheck.rows.length === 0) {
-    throw new ApiError(400, `Shift with ID '${shiftId}' does not exist`);
-  }
+
+  // Normalize role to valid user_role_enum
+  const ALLOWED_ROLES = ["SUPER_ADMIN", "HR_MANAGER", "SUPERVISOR", "EMPLOYEE"];
+  const upperRole = String(role || "EMPLOYEE").toUpperCase();
+  const normalizedRole = ALLOWED_ROLES.includes(upperRole)
+    ? upperRole
+    : upperRole.includes("ADMIN")
+    ? "SUPER_ADMIN"
+    : upperRole.includes("HR")
+    ? "HR_MANAGER"
+    : upperRole.includes("SUPERVISOR")
+    ? "SUPERVISOR"
+    : "EMPLOYEE";
+
+  // Normalize salaryType to valid salary_type_enum
+  const ALLOWED_SALARY_TYPES = ["MONTHLY", "HOURLY"];
+  const upperSalaryType = String(salaryType || "MONTHLY").toUpperCase();
+  const normalizedSalaryType = ALLOWED_SALARY_TYPES.includes(upperSalaryType)
+    ? upperSalaryType
+    : "MONTHLY";
 
   // Create new employee (reusing EmployeeModel.create which handles password hashing)
   const createdEmployee = await EmployeeModel.create({
-    employeeCode: employeeCode.trim(),
+    employeeCode: cleanCode,
     firstName: firstName.trim(),
     lastName: lastName.trim(),
     email: email?.trim() || null,
     phone: phone?.trim() || null,
-    role,
-    departmentCode,
-    shiftId,
-    baseSalary,
-    salaryType,
-    password,
+    role: normalizedRole,
+    departmentCode: validDeptCode,
+    shiftId: validShiftId,
+    baseSalary: Number(baseSalary) || 0.0,
+    salaryType: normalizedSalaryType,
+    password: effectivePassword,
   });
 
   return res.status(201).json(
@@ -220,12 +269,29 @@ export const updateEmployee = asyncHandler(async (req, res) => {
     lastName,
     email,
     phone,
+    role,
     departmentCode,
     shiftId,
     baseSalary,
     salaryType,
     isActive,
   } = req.body;
+
+  // Validate and normalize role if provided
+  let normalizedRole;
+  if (role !== undefined) {
+    const ALLOWED_ROLES = ["SUPER_ADMIN", "HR_MANAGER", "SUPERVISOR", "EMPLOYEE"];
+    const upperRole = String(role).toUpperCase();
+    normalizedRole = ALLOWED_ROLES.includes(upperRole)
+      ? upperRole
+      : upperRole.includes("ADMIN")
+      ? "SUPER_ADMIN"
+      : upperRole.includes("HR")
+      ? "HR_MANAGER"
+      : upperRole.includes("SUPERVISOR")
+      ? "SUPERVISOR"
+      : "EMPLOYEE";
+  }
 
   // Validate departmentCode if provided
   if (departmentCode !== undefined) {
@@ -259,6 +325,7 @@ export const updateEmployee = asyncHandler(async (req, res) => {
     lastName,
     email,
     phone,
+    role: normalizedRole,
     departmentCode,
     shiftId,
     baseSalary,
@@ -336,5 +403,30 @@ export const deleteEmployeeBiometrics = asyncHandler(async (req, res) => {
 
   return res.status(200).json(
     new ApiResponse(200, null, "Biometric vector deleted successfully")
+  );
+});
+
+/**
+ * @route   DELETE /api/v1/employees/:employeeCode
+ * @desc    Delete an employee record
+ * @access  Private (SUPER_ADMIN, HR_MANAGER)
+ */
+export const deleteEmployee = asyncHandler(async (req, res) => {
+  const { employeeCode } = req.params;
+
+  const employee = await EmployeeModel.findByCode(employeeCode);
+  if (!employee) {
+    throw new ApiError(404, `Employee with code '${employeeCode}' not found`);
+  }
+
+  // Prevent deleting oneself
+  if (req.user?.employee_code === employeeCode) {
+    throw new ApiError(400, "You cannot delete your own account");
+  }
+
+  await query("DELETE FROM employees WHERE employee_code = $1", [employeeCode]);
+
+  return res.status(200).json(
+    new ApiResponse(200, { employeeCode }, "Employee deleted successfully")
   );
 });

@@ -4,6 +4,7 @@ import {
   getAllEmployees,
   getEmployeeByCode,
   updateEmployee,
+  deleteEmployee,
   uploadEmployeeBiometrics,
   deleteEmployeeBiometrics,
 } from "../controllers/employee.controller.js";
@@ -30,6 +31,10 @@ router
   .put(
     authorizeRoles(USER_ROLES.SUPER_ADMIN, USER_ROLES.HR_MANAGER),
     updateEmployee
+  )
+  .delete(
+    authorizeRoles(USER_ROLES.SUPER_ADMIN, USER_ROLES.HR_MANAGER),
+    deleteEmployee
   );
 
 router

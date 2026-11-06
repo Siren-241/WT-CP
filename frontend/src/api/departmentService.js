@@ -3,31 +3,32 @@ import api from './axiosInstance';
 const departmentService = {
   /** GET /departments */
   getDepartments: async (params = {}) => {
-    const { data } = await api.get('/departments', { params });
-    return data;
+    const response = await api.get('/departments', { params });
+    return response.data?.data ?? response.data;
   },
 
   /** GET /departments/:id */
   getDepartment: async (id) => {
-    const { data } = await api.get(`/departments/${id}`);
-    return data;
+    const response = await api.get(`/departments/${id}`);
+    return response.data?.data ?? response.data;
   },
 
   /** POST /departments */
   createDepartment: async (payload) => {
-    const { data } = await api.post('/departments', payload);
-    return data;
+    const response = await api.post('/departments', payload);
+    return response.data?.data ?? response.data;
   },
 
   /** PUT /departments/:id */
   updateDepartment: async (id, payload) => {
-    const { data } = await api.put(`/departments/${id}`, payload);
-    return data;
+    const response = await api.put(`/departments/${id}`, payload);
+    return response.data?.data ?? response.data;
   },
 
   /** DELETE /departments/:id */
   deleteDepartment: async (id) => {
-    await api.delete(`/departments/${id}`);
+    const response = await api.delete(`/departments/${id}`);
+    return response.data?.data ?? response.data;
   },
 };
 

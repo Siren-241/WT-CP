@@ -258,10 +258,23 @@ export class EmployeeModel {
         e.employee_code,
         e.first_name,
         e.last_name,
+        e.email,
+        e.phone,
+        e.role,
         e.department_code,
+        e.shift_id,
+        e.base_salary,
+        e.salary_type,
         e.is_active,
+        (e.face_embedding IS NOT NULL) AS has_biometric_data,
+        e.created_at,
+        e.updated_at,
+        d.name AS department_name,
+        s.shift_name,
         COUNT(*) OVER() AS total_records
       FROM employees e
+      LEFT JOIN departments d ON e.department_code = d.department_code
+      LEFT JOIN shifts s ON e.shift_id = s.id
       ${whereClause}
       ORDER BY e.created_at DESC
       LIMIT ${limitParam} OFFSET ${offsetParam};
@@ -324,6 +337,7 @@ export class EmployeeModel {
       lastName: "last_name",
       email: "email",
       phone: "phone",
+      role: "role",
       departmentCode: "department_code",
       shiftId: "shift_id",
       baseSalary: "base_salary",

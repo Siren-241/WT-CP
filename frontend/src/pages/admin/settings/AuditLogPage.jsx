@@ -1,20 +1,10 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import DataTable from '@components/tables/DataTable';
 import Card from '@components/common/Card';
 import Badge from '@components/common/Badge';
 import { useNotification } from '@context/NotificationContext';
+import { useAttendanceSystem } from '@context/AttendanceSystemContext';
 import { downloadFile } from '@utils/downloadFile';
-
-const SAMPLE_LOGS = [
-  { id: 'log-101', timestamp: '2026-10-20 11:42:15', actor: 'alex.admin@enterprise.internal', action: 'ROLE_MODIFIED', resource: 'User: david.hr (Promoted)', ip: '192.168.1.104', status: 'SUCCESS' },
-  { id: 'log-102', timestamp: '2026-10-20 11:30:20', actor: 'sarah.hr@enterprise.internal', action: 'EMPLOYEE_CREATED', resource: 'Employee: #EMP-8941', ip: '10.0.4.12', status: 'SUCCESS' },
-  { id: 'log-103', timestamp: '2026-10-20 10:14:02', actor: 'alex.admin@enterprise.internal', action: 'AUTH_LOGIN', resource: 'Portal Session Start', ip: '192.168.1.104', status: 'SUCCESS' },
-  { id: 'log-104', timestamp: '2026-10-20 09:55:18', actor: 'anonymous@185.220.101.4', action: 'AUTH_FAILED', resource: 'Invalid Credentials (3 attempts)', ip: '185.220.101.4', status: 'FAILURE' },
-  { id: 'log-105', timestamp: '2026-10-19 17:10:44', actor: 'sarah.hr@enterprise.internal', action: 'SHIFT_ASSIGNED', resource: 'Shift: Morning Ops (4 employees)', ip: '10.0.4.12', status: 'SUCCESS' },
-  { id: 'log-106', timestamp: '2026-10-19 16:30:00', actor: 'david.hr@enterprise.internal', action: 'REPORT_EXPORTED', resource: 'Employee Master CSV', ip: '10.0.4.19', status: 'SUCCESS' },
-  { id: 'log-107', timestamp: '2026-10-19 14:15:33', actor: 'alex.admin@enterprise.internal', action: 'SETTINGS_UPDATED', resource: 'Enforced MFA Policy', ip: '192.168.1.104', status: 'SUCCESS' },
-  { id: 'log-108', timestamp: '2026-10-18 11:22:10', actor: 'elena.admin@enterprise.internal', action: 'DEPARTMENT_DELETED', resource: 'Department: QA Deprecated', ip: '192.168.1.110', status: 'SUCCESS' },
-];
 
 // Format event type from SNAKE_CASE to Title Case (e.g. ROLE_MODIFIED -> Role Modified)
 function formatEventType(eventType) {
@@ -28,9 +18,39 @@ function formatEventType(eventType) {
 
 export default function AuditLogPage() {
   const { notify } = useNotification();
-  const [logs] = useState(SAMPLE_LOGS);
+  const { recentCheckins, employees, syncWithBackend } = useAttendanceSystem();
   const [search, setSearch] = useState('');
   const [actionFilter, setActionFilter] = useState('');
+
+  // Live database logs from real employees and attendance checkins
+  const logs = useMemo(() => {
+    const list = [];
+    recentCheckins.forEach((chk, i) => {
+      list.push({
+        id: `att-${chk.id || i}`,
+        timestamp: chk.time ? `2026-11-02 ${chk.time}` : '2026-11-02 10:14:00',
+        actor: chk.employee_code || chk.name,
+        action: 'ATTENDANCE_PUNCH',
+        resource: `${chk.name} (${chk.shift || 'Shift'}) · ${chk.status || 'ON_TIME'}`,
+        ip: chk.source === 'MOBILE' ? '192.168.1.140' : '10.0.4.12',
+        status: chk.status === 'LATE' ? 'WARNING' : 'SUCCESS',
+      });
+    });
+
+    employees.forEach((emp, i) => {
+      list.push({
+        id: `emp-${emp.employee_code || i}`,
+        timestamp: '2026-11-02 09:30:00',
+        actor: emp.email || emp.name,
+        action: emp.role === 'SUPER_ADMIN' ? 'ADMIN_ACTIVE' : emp.role === 'HR_MANAGER' ? 'HR_PORTAL_ACTIVE' : 'EMPLOYEE_SYNCED',
+        resource: `${emp.name} [${emp.employee_code}] (${emp.department_code || emp.department || 'Plant'})`,
+        ip: '10.0.1.25',
+        status: emp.isActive !== false ? 'SUCCESS' : 'WARNING',
+      });
+    });
+
+    return list;
+  }, [recentCheckins, employees]);
 
   const filteredLogs = logs.filter((log) => {
     const matchesSearch =

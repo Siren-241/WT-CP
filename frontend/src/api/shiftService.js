@@ -3,37 +3,38 @@ import api from './axiosInstance';
 const shiftService = {
   /** GET /shifts?page=&department=&startDate=&endDate= */
   getShifts: async (params = {}) => {
-    const { data } = await api.get('/shifts', { params });
-    return data;
+    const response = await api.get('/shifts', { params });
+    return response.data?.data ?? response.data;
   },
 
   /** GET /shifts/:id */
   getShift: async (id) => {
-    const { data } = await api.get(`/shifts/${id}`);
-    return data;
+    const response = await api.get(`/shifts/${id}`);
+    return response.data?.data ?? response.data;
   },
 
   /** POST /shifts */
   createShift: async (payload) => {
-    const { data } = await api.post('/shifts', payload);
-    return data;
+    const response = await api.post('/shifts', payload);
+    return response.data?.data ?? response.data;
   },
 
   /** POST /shifts/:id/assign  — assign employees to a shift */
   assignShift: async (id, employeeIds) => {
-    const { data } = await api.post(`/shifts/${id}/assign`, { employeeIds });
-    return data;
+    const response = await api.post(`/shifts/${id}/assign`, { employeeIds });
+    return response.data?.data ?? response.data;
   },
 
   /** PUT /shifts/:id */
   updateShift: async (id, payload) => {
-    const { data } = await api.put(`/shifts/${id}`, payload);
-    return data;
+    const response = await api.put(`/shifts/${id}`, payload);
+    return response.data?.data ?? response.data;
   },
 
   /** DELETE /shifts/:id */
   deleteShift: async (id) => {
-    await api.delete(`/shifts/${id}`);
+    const response = await api.delete(`/shifts/${id}`);
+    return response.data?.data ?? response.data;
   },
 };
 

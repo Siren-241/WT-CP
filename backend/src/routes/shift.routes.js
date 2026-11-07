@@ -5,6 +5,7 @@ import {
   getShiftById,
   updateShift,
   deleteShift,
+  assignShiftEmployees,
 } from "../controllers/shift.controller.js";
 import { verifyJWT, authorizeRoles } from "../middlewares/auth.middleware.js";
 import { USER_ROLES } from "../constant.js";
@@ -21,6 +22,13 @@ router
   .post(
     authorizeRoles(USER_ROLES.SUPER_ADMIN, USER_ROLES.HR_MANAGER),
     createShift
+  );
+
+router
+  .route("/:id/assign")
+  .post(
+    authorizeRoles(USER_ROLES.SUPER_ADMIN, USER_ROLES.HR_MANAGER),
+    assignShiftEmployees
   );
 
 router

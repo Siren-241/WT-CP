@@ -142,13 +142,17 @@ export const registerUser = asyncHandler(async (req, res) => {
  * @access  Public
  */
 export const loginUser = asyncHandler(async (req, res) => {
-  const { employeeCode, password } = req.body;
+  const { employeeCode, email, identifier, password } = req.body;
+  const loginId = (employeeCode || email || identifier || "").trim();
 
-  if (!employeeCode || !password) {
-    throw new ApiError(400, "employeeCode and password are required");
+  if (!loginId || !password) {
+    throw new ApiError(400, "Employee code or email and password are required");
   }
 
-  const employee = await EmployeeModel.findByEmployeeCode(employeeCode.trim());
+  let employee = await EmployeeModel.findByEmployeeCode(loginId);
+  if (!employee) {
+    employee = await EmployeeModel.findByEmail(loginId);
+  }
 
   if (!employee) {
     throw new ApiError(401, "Invalid employee code or password");
@@ -174,12 +178,17 @@ export const loginUser = asyncHandler(async (req, res) => {
         200,
         {
           token,
+          accessToken: token,
           refreshToken,
           user: {
+            id: employee.employee_code,
             employeeCode: employee.employee_code,
             firstName: employee.first_name,
             lastName: employee.last_name,
+            name: `${employee.first_name || ""} ${employee.last_name || ""}`.trim() || employee.employee_code,
+            email: employee.email,
             role: employee.role,
+            departmentCode: employee.department_code,
           },
         },
         "Login successful"
@@ -228,6 +237,7 @@ export const refreshAccessToken = asyncHandler(async (req, res) => {
         200,
         {
           token,
+          accessToken: token,
           refreshToken: newRefreshToken,
         },
         "Access token refreshed successfully"

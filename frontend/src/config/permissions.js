@@ -10,7 +10,7 @@ export const PERMISSIONS = {
     departments: new Set(['view', 'create', 'edit', 'delete']),
     shifts:      new Set(['view', 'create', 'edit', 'delete']),
     export:      new Set(['view', 'export']),
-    settings:    new Set([]),
+    settings:    new Set(['view', 'edit']),
     users:       new Set([]),
     auditLogs:   new Set([]),
     dashboard:   new Set(['view']),

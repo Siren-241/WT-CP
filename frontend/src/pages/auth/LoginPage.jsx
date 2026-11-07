@@ -23,7 +23,7 @@ export default function LoginPage() {
 
   function validate() {
     const errs = {};
-    if (!form.email)    errs.email    = 'Email is required';
+    if (!form.email)    errs.email    = 'Employee Code or Email is required';
     if (!form.password) errs.password = 'Password is required';
     return errs;
   }
@@ -75,10 +75,10 @@ export default function LoginPage() {
         <form className="login-card__form" onSubmit={handleSubmit} noValidate>
           <FormInput
             id="email"
-            label="Email address"
-            type="email"
-            placeholder="you@company.com"
-            autoComplete="email"
+            label="Employee Code or Email"
+            type="text"
+            placeholder=""
+            autoComplete="username"
             value={form.email}
             onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
             error={errors.email}
@@ -88,7 +88,7 @@ export default function LoginPage() {
             id="password"
             label="Password"
             type="password"
-            placeholder="••••••••"
+            placeholder=""
             autoComplete="current-password"
             value={form.password}
             onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
@@ -105,26 +105,6 @@ export default function LoginPage() {
             {isLoading ? <Spinner size="sm" /> : null}
             {isLoading ? 'Signing in…' : 'Sign in'}
           </button>
-
-          <div className="login-card__demo">
-            <p className="login-card__demo-title">Quick Demo Login (Offline / Testing):</p>
-            <div className="login-card__demo-buttons">
-              <button
-                type="button"
-                className="btn btn--secondary btn--sm"
-                onClick={() => setForm({ email: 'hr@company.com', password: 'password123' })}
-              >
-                HR Manager (hr@company.com)
-              </button>
-              <button
-                type="button"
-                className="btn btn--secondary btn--sm"
-                onClick={() => setForm({ email: 'admin@company.com', password: 'password123' })}
-              >
-                Super Admin (admin@company.com)
-              </button>
-            </div>
-          </div>
         </form>
 
         <p className="login-card__footer">

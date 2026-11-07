@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import DataTable from '@components/tables/DataTable';
 import Card from '@components/common/Card';
 import Badge from '@components/common/Badge';
@@ -9,25 +9,19 @@ import FormInput from '@components/forms/FormInput';
 import FormSelect from '@components/forms/FormSelect';
 import { ROLES } from '@config/roles';
 import { useNotification } from '@context/NotificationContext';
+import { useAttendanceSystem } from '@context/AttendanceSystemContext';
 import { UserPlus } from 'lucide-react';
-
-const INITIAL_USERS = [
-  { id: 'usr-1', name: 'Alex Johnson', email: 'alex.admin@enterprise.internal', role: ROLES.SUPER_ADMIN, status: 'ACTIVE', lastLogin: '2026-10-20 10:14' },
-  { id: 'usr-2', name: 'Sarah Miller', email: 'sarah.hr@enterprise.internal', role: ROLES.HR_MANAGER, status: 'ACTIVE', lastLogin: '2026-10-20 08:32' },
-  { id: 'usr-3', name: 'David Chen', email: 'david.hr@enterprise.internal', role: ROLES.HR_MANAGER, status: 'ACTIVE', lastLogin: '2026-10-19 16:45' },
-  { id: 'usr-4', name: 'Elena Rostova', email: 'elena.admin@enterprise.internal', role: ROLES.SUPER_ADMIN, status: 'ACTIVE', lastLogin: '2026-10-18 11:20' },
-  { id: 'usr-5', name: 'Marcus Brody', email: 'marcus.inactive@enterprise.internal', role: ROLES.HR_MANAGER, status: 'SUSPENDED', lastLogin: '2026-09-14 14:02' },
-];
 
 export default function UserManagementPage() {
   const { notify } = useNotification();
-  const [users, setUsers] = useState(INITIAL_USERS);
+  const { employees, addEmployee, updateEmployee, deleteEmployee, syncWithBackend } = useAttendanceSystem();
+
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('');
 
   // Add HR / Admin Modal state
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
-  const [newUserData, setNewUserData] = useState({ name: '', email: '', role: ROLES.HR_MANAGER });
+  const [newUserData, setNewUserData] = useState({ name: '', email: '', role: ROLES.HR_MANAGER, password: '' });
   const [formErrors, setFormErrors] = useState({});
 
   // Confirmation dialog targets
@@ -39,13 +33,30 @@ export default function UserManagementPage() {
   // Prevent repeated submissions
   const [isProcessing, setIsProcessing] = useState(false);
 
-  const filteredUsers = users.filter((u) => {
-    const matchesSearch =
-      u.name.toLowerCase().includes(search.toLowerCase()) ||
-      u.email.toLowerCase().includes(search.toLowerCase());
-    const matchesRole = roleFilter ? u.role === roleFilter : true;
-    return matchesSearch && matchesRole;
-  });
+  // Map real database employees to portal users
+  const users = useMemo(() => {
+    return employees.map((emp) => ({
+      id: emp.employee_code || emp.id,
+      employee_code: emp.employee_code || emp.id,
+      name: emp.name || `${emp.firstName || ''} ${emp.lastName || ''}`.trim() || emp.employee_code,
+      email: emp.email || `${(emp.employee_code || 'user').toLowerCase()}@factory.internal`,
+      role: emp.role || 'EMPLOYEE',
+      status: emp.isActive !== false && emp.status !== 'SUSPENDED' && emp.status !== 'INACTIVE' ? 'ACTIVE' : 'SUSPENDED',
+      lastLogin: emp.isActive !== false ? 'Active in System' : 'Suspended',
+    }));
+  }, [employees]);
+
+  const filteredUsers = useMemo(() => {
+    return users.filter((u) => {
+      const q = search.toLowerCase();
+      const matchesSearch =
+        u.name.toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q) ||
+        u.employee_code.toLowerCase().includes(q);
+      const matchesRole = roleFilter ? u.role === roleFilter : true;
+      return matchesSearch && matchesRole;
+    });
+  }, [users, search, roleFilter]);
 
   // Handle role selection change from dropdown
   const handleRoleSelectChange = (user, newRole) => {
@@ -53,41 +64,59 @@ export default function UserManagementPage() {
     setPendingRoleChange({ user, newRole });
   };
 
-  // Confirm role change
-  const handleConfirmRoleChange = () => {
+  // Confirm role change in database
+  const handleConfirmRoleChange = async () => {
     if (!pendingRoleChange || isProcessing) return;
     setIsProcessing(true);
     const { user, newRole } = pendingRoleChange;
-    setUsers((prev) =>
-      prev.map((u) => (u.id === user.id ? { ...u, role: newRole } : u))
-    );
-    notify.success('User role updated successfully.');
-    setPendingRoleChange(null);
-    setIsProcessing(false);
+    try {
+      await updateEmployee(user.employee_code || user.id, { role: newRole });
+      await syncWithBackend();
+      notify.success(`Role for ${user.name} (${user.employee_code}) updated to ${newRole}.`);
+      setPendingRoleChange(null);
+    } catch (err) {
+      notify.error(err.response?.data?.message || err.message || 'Failed to update user role');
+    } finally {
+      setIsProcessing(false);
+    }
   };
 
-  // Handle suspend confirmation
-  const handleConfirmSuspend = () => {
+  // Handle suspend confirmation in database
+  const handleConfirmSuspend = async () => {
     if (!suspendTarget || isProcessing) return;
     setIsProcessing(true);
-    setUsers((prev) =>
-      prev.map((u) => (u.id === suspendTarget.id ? { ...u, status: 'SUSPENDED' } : u))
-    );
-    notify.success('User account suspended successfully.');
-    setSuspendTarget(null);
-    setIsProcessing(false);
+    try {
+      await updateEmployee(suspendTarget.employee_code || suspendTarget.id, {
+        isActive: false,
+        status: 'SUSPENDED',
+      });
+      await syncWithBackend();
+      notify.success(`User ${suspendTarget.name} (${suspendTarget.employee_code}) suspended successfully.`);
+      setSuspendTarget(null);
+    } catch (err) {
+      notify.error(err.response?.data?.message || err.message || 'Failed to suspend user');
+    } finally {
+      setIsProcessing(false);
+    }
   };
 
-  // Handle reactivate confirmation
-  const handleConfirmReactivate = () => {
+  // Handle reactivate confirmation in database
+  const handleConfirmReactivate = async () => {
     if (!reactivateTarget || isProcessing) return;
     setIsProcessing(true);
-    setUsers((prev) =>
-      prev.map((u) => (u.id === reactivateTarget.id ? { ...u, status: 'ACTIVE' } : u))
-    );
-    notify.success('User account reactivated successfully.');
-    setReactivateTarget(null);
-    setIsProcessing(false);
+    try {
+      await updateEmployee(reactivateTarget.employee_code || reactivateTarget.id, {
+        isActive: true,
+        status: 'ACTIVE',
+      });
+      await syncWithBackend();
+      notify.success(`User ${reactivateTarget.name} (${reactivateTarget.employee_code}) reactivated successfully.`);
+      setReactivateTarget(null);
+    } catch (err) {
+      notify.error(err.response?.data?.message || err.message || 'Failed to reactivate user');
+    } finally {
+      setIsProcessing(false);
+    }
   };
 
   const validateForm = () => {
@@ -106,10 +135,15 @@ export default function UserManagementPage() {
     if (!newUserData.role) {
       errors.role = 'Role is required';
     }
+    if (!newUserData.password || !newUserData.password.trim()) {
+      errors.password = 'Initial password is required';
+    } else if (newUserData.password.length < 6) {
+      errors.password = 'Password must be at least 6 characters long';
+    }
     return errors;
   };
 
-  const handleCreateUser = (e) => {
+  const handleCreateUser = async (e) => {
     e.preventDefault();
     const errors = validateForm();
     if (Object.keys(errors).length > 0) {
@@ -118,19 +152,29 @@ export default function UserManagementPage() {
       return;
     }
 
-    const created = {
-      id: `usr-${Date.now()}`,
-      name: newUserData.name.trim(),
-      email: newUserData.email.trim(),
-      role: newUserData.role,
-      status: 'ACTIVE',
-      lastLogin: 'Never',
-    };
-    setUsers((prev) => [created, ...prev]);
-    setIsAddModalOpen(false);
-    setNewUserData({ name: '', email: '', role: ROLES.HR_MANAGER });
-    setFormErrors({});
-    notify.success('User added successfully.');
+    setIsProcessing(true);
+    try {
+      const prefix = newUserData.role === ROLES.SUPER_ADMIN ? 'ADMIN' : 'HR';
+      const code = `EMP-${prefix}-${Date.now().toString().slice(-4)}`;
+      await addEmployee({
+        employee_code: code,
+        name: newUserData.name.trim(),
+        email: newUserData.email.trim(),
+        role: newUserData.role,
+        department_code: 'DEPT-SYSADMIN',
+        status: 'ACTIVE',
+        password: newUserData.password.trim(),
+      });
+      await syncWithBackend();
+      setIsAddModalOpen(false);
+      setNewUserData({ name: '', email: '', role: ROLES.HR_MANAGER, password: '' });
+      setFormErrors({});
+      notify.success(`User ${newUserData.name} (${code}) added to database successfully.`);
+    } catch (err) {
+      notify.error(err.response?.data?.message || err.message || 'Failed to create user in database');
+    } finally {
+      setIsProcessing(false);
+    }
   };
 
   const handleCloseModal = () => {
@@ -139,13 +183,19 @@ export default function UserManagementPage() {
     setFormErrors({});
   };
 
-  const handleDeleteUser = () => {
+  const handleDeleteUser = async () => {
     if (!confirmTarget || isProcessing) return;
     setIsProcessing(true);
-    setUsers((prev) => prev.filter((u) => u.id !== confirmTarget.id));
-    setConfirmTarget(null);
-    notify.success('User account removed permanently');
-    setIsProcessing(false);
+    try {
+      await deleteEmployee(confirmTarget.employee_code || confirmTarget.id);
+      await syncWithBackend();
+      setConfirmTarget(null);
+      notify.success(`User ${confirmTarget.name} removed from database.`);
+    } catch (err) {
+      notify.error(err.response?.data?.message || err.message || 'Failed to delete user');
+    } finally {
+      setIsProcessing(false);
+    }
   };
 
   const columns = [
@@ -156,7 +206,12 @@ export default function UserManagementPage() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
           <Avatar name={val} size="sm" />
           <div>
-            <div style={{ fontWeight: 'var(--font-medium)' }}>{val}</div>
+            <div style={{ fontWeight: 'var(--font-medium)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <span>{val}</span>
+              <code style={{ fontSize: '11px', background: 'var(--color-surface-sunken)', padding: '1px 5px', borderRadius: '3px' }}>
+                {row.employee_code}
+              </code>
+            </div>
             <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-secondary)' }}>{row.email}</div>
           </div>
         </div>
@@ -174,8 +229,10 @@ export default function UserManagementPage() {
           aria-label={`Assigned role for ${row.name}`}
           style={{ padding: '4px 8px', fontSize: 'var(--text-xs)', width: 'auto' }}
         >
-          <option value={ROLES.HR_MANAGER}>HR_MANAGER</option>
           <option value={ROLES.SUPER_ADMIN}>SUPER_ADMIN</option>
+          <option value={ROLES.HR_MANAGER}>HR_MANAGER</option>
+          <option value={ROLES.SUPERVISOR}>SUPERVISOR</option>
+          <option value={ROLES.EMPLOYEE}>EMPLOYEE</option>
         </select>
       ),
     },
@@ -264,11 +321,13 @@ export default function UserManagementPage() {
           className="form-input form-select"
           value={roleFilter}
           onChange={(e) => setRoleFilter(e.target.value)}
-          style={{ maxWidth: '200px' }}
+          style={{ maxWidth: '240px' }}
         >
-          <option value="">All Roles</option>
-          <option value={ROLES.SUPER_ADMIN}>Super Admins</option>
-          <option value={ROLES.HR_MANAGER}>HR Managers</option>
+          <option value="">All Roles ({users.length})</option>
+          <option value={ROLES.SUPER_ADMIN}>Super Admins ({users.filter((u) => u.role === ROLES.SUPER_ADMIN).length})</option>
+          <option value={ROLES.HR_MANAGER}>HR Managers ({users.filter((u) => u.role === ROLES.HR_MANAGER).length})</option>
+          <option value={ROLES.SUPERVISOR}>Supervisors ({users.filter((u) => u.role === ROLES.SUPERVISOR).length})</option>
+          <option value={ROLES.EMPLOYEE}>Employees ({users.filter((u) => u.role === ROLES.EMPLOYEE).length})</option>
         </select>
       </div>
 
@@ -329,6 +388,21 @@ export default function UserManagementPage() {
               { value: ROLES.HR_MANAGER, label: 'HR Manager' },
               { value: ROLES.SUPER_ADMIN, label: 'Super Admin' },
             ]}
+            required
+          />
+          <FormInput
+            id="newUserPassword"
+            name="password"
+            label="Initial Account Password"
+            type="password"
+            placeholder="Min. 6 characters"
+            value={newUserData.password}
+            error={formErrors.password}
+            helperText="Admin sets this once; only the user can change their password later."
+            onChange={(e) => {
+              setNewUserData((p) => ({ ...p, password: e.target.value }));
+              if (formErrors.password) setFormErrors((p) => ({ ...p, password: null }));
+            }}
             required
           />
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-2)', marginTop: 'var(--space-3)' }}>

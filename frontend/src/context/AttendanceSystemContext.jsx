@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, useMemo } from 'react';
+import { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
 import {
   FACTORY_DEPARTMENTS,
   FACTORY_SHIFTS,
@@ -9,55 +9,54 @@ import {
   generateDepartmentCode,
   getDepartmentPrefix,
 } from '@config/factoryConfig';
+import departmentService from '@api/departmentService';
+import shiftService from '@api/shiftService';
+import employeeService from '@api/employeeService';
+import settingsService from '@api/settingsService';
+import attendanceService from '@api/attendanceService';
+import { useAuth } from '@auth/useAuth';
+import { getStoredToken } from '@auth/tokenUtils';
 
 const AttendanceSystemContext = createContext(null);
 
 const STORAGE_KEY = 'factory_attendance_settings';
 
-export const INITIAL_FACTORY_EMPLOYEES = [
-  { id: 'emp-101', employee_code: 'EMP-0101', name: 'Amara Vance', email: 'amara.v@factory.internal', phone: '+1 555-0142', department_code: 'FA001', shift_id: 'MORN', role: 'Robotics Technician', salary_type: 'Hourly', base_salary: 28.50, status: 'ACTIVE' },
-  { id: 'emp-102', employee_code: 'EMP-0102', name: 'Liam O’Connor', email: 'liam.oc@factory.internal', phone: '+1 555-0187', department_code: 'FA002', shift_id: 'MORN', role: 'CNC Lead Machinist', salary_type: 'Hourly', base_salary: 31.00, status: 'ACTIVE' },
-  { id: 'emp-103', employee_code: 'EMP-0103', name: 'Sarah Miller', email: 'sarah.hr@factory.internal', phone: '+1 555-0129', department_code: 'HR001', shift_id: 'GEN', role: 'HR Plant Manager', salary_type: 'Monthly', base_salary: 7500.00, status: 'ACTIVE' },
-  { id: 'emp-104', employee_code: 'EMP-0104', name: 'Alex Johnson', email: 'alex.admin@factory.internal', phone: '+1 555-0199', department_code: 'IT001', shift_id: 'GEN', role: 'Plant Security & Safety Director', salary_type: 'Monthly', base_salary: 8400.00, status: 'ACTIVE' },
-  { id: 'emp-105', employee_code: 'EMP-0105', name: 'Elena Rostova', email: 'elena.r@factory.internal', phone: '+1 555-0174', department_code: 'FA003', shift_id: 'MORN', role: 'Senior Metrology Inspector', salary_type: 'Monthly', base_salary: 6200.00, status: 'ACTIVE' },
-  { id: 'emp-106', employee_code: 'EMP-0106', name: 'Marcus Brody', email: 'marcus.b@factory.internal', phone: '+1 555-0111', department_code: 'FA004', shift_id: 'MORN', role: 'Assembly Shift Supervisor', salary_type: 'Monthly', base_salary: 6800.00, status: 'ACTIVE' },
-  { id: 'emp-107', employee_code: 'EMP-0107', name: 'Carlos Rivera', email: 'carlos.r@factory.internal', phone: '+1 555-0138', department_code: 'FA005', shift_id: 'EVE', role: 'Fulfillment Supervisor', salary_type: 'Monthly', base_salary: 5800.00, status: 'ACTIVE' },
-  { id: 'emp-108', employee_code: 'EMP-0108', name: 'Priya Sharma', email: 'priya.s@factory.internal', phone: '+1 555-0155', department_code: 'IT002', shift_id: 'EVE', role: 'Quality Systems Specialist', salary_type: 'Hourly', base_salary: 27.00, status: 'ACTIVE' },
-  { id: 'emp-109', employee_code: 'EMP-0109', name: 'Tariq Al-Mansoor', email: 'tariq.m@factory.internal', phone: '+1 555-0163', department_code: 'FA006', shift_id: 'EVE', role: 'Heavy Forklift Operator', salary_type: 'Hourly', base_salary: 24.50, status: 'ON_LEAVE' },
-  { id: 'emp-110', employee_code: 'EMP-0110', name: 'Zara Novak', email: 'zara.n@factory.internal', phone: '+1 555-0193', department_code: 'IT003', shift_id: 'GEN', role: 'High-Voltage & Automation Engineer', salary_type: 'Hourly', base_salary: 34.00, status: 'ACTIVE' },
-  { id: 'emp-111', employee_code: 'EMP-0111', name: 'David Kim', email: 'david.k@factory.internal', phone: '+1 555-0182', department_code: 'FA007', shift_id: 'EVE', role: 'Automated Press Operator', salary_type: 'Hourly', base_salary: 26.00, status: 'TERMINATED' },
-  { id: 'emp-112', employee_code: 'EMP-0112', name: 'Chloe Dubois', email: 'chloe.d@factory.internal', phone: '+1 555-0125', department_code: 'FA008', shift_id: 'MORN', role: 'Wiring Harness Specialist', salary_type: 'Hourly', base_salary: 25.00, status: 'ACTIVE' },
-];
-
-export const INITIAL_RECENT_CHECKINS = [
-  { id: 'chk-1', employee_code: 'EMP-0101', name: 'Amara Vance', department_code: 'FA001', shift: 'Morning Shift', time: '05:52 AM', source: 'Hardware RFID', terminal: 'Turnstile Gate #1', status: 'ON_TIME', isOvertime: false },
-  { id: 'chk-2', employee_code: 'EMP-0102', name: 'Liam O’Connor', department_code: 'FA002', shift: 'Morning Shift', time: '05:58 AM', source: 'Biometric Scanner', terminal: 'Bay B Entry Scanner', status: 'ON_TIME', isOvertime: false },
-  { id: 'chk-3', employee_code: 'EMP-0106', name: 'Marcus Brody', department_code: 'FA004', shift: 'Morning Shift', time: '06:04 AM', source: 'Hardware RFID', terminal: 'Main Factory Gate', status: 'ON_TIME', isOvertime: false },
-  { id: 'chk-4', employee_code: 'EMP-0112', name: 'Chloe Dubois', department_code: 'FA008', shift: 'Morning Shift', time: '06:18 AM', source: 'Hardware RFID', terminal: 'Turnstile Gate #2', status: 'LATE', isOvertime: false },
-  { id: 'chk-5', employee_code: 'EMP-0107', name: 'Carlos Rivera', department_code: 'FA005', shift: 'Evening Shift', time: '01:50 PM', source: 'Mobile GPS', terminal: 'Geofence Tag (Dock 4)', status: 'ON_TIME', isOvertime: false },
-  { id: 'chk-6', employee_code: 'EMP-0103', name: 'Sarah Miller', department_code: 'HR001', shift: 'General Shift', time: '08:45 AM', source: 'Mobile GPS', terminal: 'Admin Entrance', status: 'ON_TIME', isOvertime: false },
-  { id: 'chk-7', employee_code: 'EMP-0104', name: 'Alex Johnson', department_code: 'IT001', shift: 'General Shift', time: '08:55 AM', source: 'Hardware RFID', terminal: 'Tech Hub Turnstile', status: 'ON_TIME', isOvertime: false },
-  { id: 'chk-8', employee_code: 'EMP-0108', name: 'Priya Sharma', department_code: 'IT002', shift: 'Evening Shift', time: '02:08 PM', source: 'Biometric Scanner', terminal: 'Server Lab Airlock', status: 'LATE', isOvertime: false },
-  { id: 'chk-9', employee_code: 'EMP-0110', name: 'Zara Novak', department_code: 'IT003', shift: 'General Shift', time: '06:15 PM', source: 'Hardware RFID', terminal: 'Workshop Terminal #1', status: 'OVERTIME', isOvertime: true },
-];
-
 /**
  * Normalizes an employee record to ensure it belongs to a known department and shift code.
  */
 function normalizeEmployee(emp) {
-  const normDept = normalizeDepartmentCode(emp.department_code || emp.department);
-  const normShift = normalizeShiftCode(emp.shift_id || emp.shift);
+  const normDept = normalizeDepartmentCode(emp.department_code || emp.departmentCode || emp.department);
+  const rawShift = emp.shift_id ?? emp.shiftId ?? emp.shift ?? null;
   return {
     ...emp,
+    id: emp.id || emp.employee_code || emp.employeeCode,
+    employee_code: emp.employee_code || emp.employeeCode || emp.id,
     department_code: /^[A-Z]{2}\d{3}$/.test(String(emp.department_code || ''))
       ? String(emp.department_code).toUpperCase()
       : `${getDepartmentPrefix(normDept)}001`,
-    department: getDepartmentName(normDept),
-    shift_id: normShift,
+    department: emp.department || getDepartmentName(normDept),
+    shift_id: rawShift,
+    shiftId: rawShift,
+    base_salary: Number(emp.base_salary ?? emp.baseSalary ?? 0),
+    salary_type: emp.salary_type || emp.salaryType || 'Hourly',
+    status: emp.status || (emp.isActive ? 'ACTIVE' : 'INACTIVE'),
   };
 }
 
 export function AttendanceSystemProvider({ children }) {
+  const { isAuthenticated } = useAuth();
+  const [isBackendLoaded, setIsBackendLoaded] = useState(false);
+
+  // Clear any legacy mock employees from previous sessions in localStorage
+  useEffect(() => {
+    try {
+      localStorage.removeItem(`${STORAGE_KEY}_emps`);
+      localStorage.removeItem(`${STORAGE_KEY}_recentCheckins`);
+    } catch {
+      // ignore
+    }
+  }, []);
+
   // Master Mobile Attendance Killswitch
   const [mobileKillswitchActive, setMobileKillswitchActive] = useState(() => {
     try {
@@ -68,63 +67,113 @@ export function AttendanceSystemProvider({ children }) {
     }
   });
 
-  // Dynamic Departments State
-  const [departments, setDepartments] = useState(() => {
-    try {
-      const saved = localStorage.getItem(`${STORAGE_KEY}_depts`);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed.reduce((migrated, department) => {
-            const hasGeneratedCode = /^[A-Z]{2}\d{3}$/.test(
-              String(department.department_code || '')
-            );
-            const departmentCode = hasGeneratedCode
-              ? department.department_code.toUpperCase()
-              : generateDepartmentCode(department.name, migrated);
-            return [...migrated, { ...department, department_code: departmentCode }];
-          }, []);
-        }
-      }
-    } catch {
-      // Fall through to default
-    }
-    return FACTORY_DEPARTMENTS;
-  });
+  // Dynamic Departments State (Loaded live from database)
+  const [departments, setDepartments] = useState([]);
 
-  // Initial shifts plus any shifts created in the frontend
-  const [shifts, setShifts] = useState(() => {
-    try {
-      const saved = localStorage.getItem(`${STORAGE_KEY}_shifts`);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch {
-      // Fall through to default
-    }
-    return FACTORY_SHIFTS;
-  });
+  // Initial shifts plus any shifts created in the frontend (Loaded live from database)
+  const [shifts, setShifts] = useState([]);
 
-  // Employees - carefully normalized to the configured departments and shifts
-  const [employees, setEmployees] = useState(() => {
-    try {
-      const saved = localStorage.getItem(`${STORAGE_KEY}_emps`);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed.map(normalizeEmployee);
-        }
-      }
-    } catch {
-      // Fall through to default
-    }
-    return INITIAL_FACTORY_EMPLOYEES.map(normalizeEmployee);
-  });
+  // Employees - ONLY live records from the database
+  const [employees, setEmployees] = useState([]);
 
-  const [recentCheckins, setRecentCheckins] = useState(INITIAL_RECENT_CHECKINS);
+  // Checkins - ONLY live records from the database
+  const [recentCheckins, setRecentCheckins] = useState([]);
   const [hardwareOnline] = useState(true);
   const [geofenceRadius, setGeofenceRadius] = useState(150);
+
+  // ── Sync from Backend on authentication / mount ─────────────
+  const syncWithBackend = useCallback(async () => {
+    try {
+      const [deptRes, shiftRes, empRes, settingsRes, attRes] = await Promise.allSettled([
+        departmentService.getDepartments(),
+        shiftService.getShifts(),
+        employeeService.getEmployees({ limit: 100 }),
+        settingsService.getSettings(),
+        attendanceService.getRecentAttendance(),
+      ]);
+
+      if (deptRes.status === 'fulfilled' && Array.isArray(deptRes.value) && deptRes.value.length > 0) {
+        setDepartments(deptRes.value.map((d) => ({
+          id: d.departmentCode || d.department_code,
+          department_code: d.departmentCode || d.department_code,
+          departmentCode: d.departmentCode || d.department_code,
+          name: d.name,
+          allow_mobile_punch: d.isMobileEnabled ?? d.allow_mobile_punch ?? true,
+          isMobileEnabled: d.isMobileEnabled ?? d.allow_mobile_punch ?? true,
+          description: d.description || `${d.name} Department`,
+          manager: d.manager || '—',
+        })));
+      }
+
+      if (shiftRes.status === 'fulfilled' && Array.isArray(shiftRes.value) && shiftRes.value.length > 0) {
+        setShifts(shiftRes.value.map((s) => ({
+          id: s.id,
+          shift_code: s.shift_code || s.shiftName || s.id,
+          title: s.shiftName || s.title || s.name,
+          name: s.shiftName || s.name || s.title,
+          startTime: s.startTime?.slice(0, 5) || '06:00',
+          endTime: s.endTime?.slice(0, 5) || '14:00',
+          breakDurationMins: s.breakDurationMinutes ?? s.breakDurationMins ?? 60,
+          overtimeBufferMins: s.otLimitBufferMinutes ?? s.overtimeBufferMins ?? 30,
+          maxOtHours: s.maxOtHours ?? 2,
+          description: s.description || 'Standard shift schedule.',
+          color: s.color || 'blue',
+          status: 'ACTIVE',
+        })));
+      }
+
+      if (empRes.status === 'fulfilled') {
+        const empList = empRes.value?.data || (Array.isArray(empRes.value) ? empRes.value : []);
+        if (empList.length > 0) {
+          setEmployees(empList.map((e) => ({
+            id: e.employeeCode || e.employee_code || e.id,
+            employee_code: e.employeeCode || e.employee_code || e.id,
+            employeeCode: e.employeeCode || e.employee_code || e.id,
+            name: e.name || [e.firstName, e.lastName].filter(Boolean).join(' ') || e.employee_code,
+            firstName: e.firstName || e.name?.split(' ')[0] || '',
+            lastName: e.lastName || e.name?.split(' ').slice(1).join(' ') || '',
+            email: e.email || '',
+            phone: e.phone || '',
+            role: e.role || 'EMPLOYEE',
+            department_code: e.departmentCode || e.department_code || 'FA001',
+            departmentCode: e.departmentCode || e.department_code || 'FA001',
+            department: e.departmentName || getDepartmentName(e.department_code),
+            shift_id: e.shiftId ?? e.shift_id ?? null,
+            shiftId: e.shiftId ?? e.shift_id ?? null,
+            base_salary: Number(e.baseSalary ?? e.base_salary ?? 0),
+            salary_type: e.salaryType || e.salary_type || 'Hourly',
+            status: e.status || (e.isActive ? 'ACTIVE' : 'INACTIVE'),
+            isActive: e.isActive ?? (e.status === 'ACTIVE'),
+            hasBiometricData: e.hasBiometricData ?? false,
+          })));
+        }
+      }
+
+      if (settingsRes.status === 'fulfilled' && settingsRes.value) {
+        const s = settingsRes.value;
+        if (s.mobileAttendanceEnabled !== undefined) {
+          setMobileKillswitchActive(!s.mobileAttendanceEnabled);
+        }
+        if (s.geofenceRadiusMeters !== undefined) {
+          setGeofenceRadius(Number(s.geofenceRadiusMeters) || 150);
+        }
+      }
+
+      if (attRes.status === 'fulfilled' && Array.isArray(attRes.value) && attRes.value.length > 0) {
+        setRecentCheckins(attRes.value);
+      }
+
+      setIsBackendLoaded(true);
+    } catch (err) {
+      console.warn('Backend sync warning:', err);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isAuthenticated || getStoredToken()) {
+      syncWithBackend();
+    }
+  }, [isAuthenticated, syncWithBackend]);
 
   // Sync department employee counts
   const departmentsWithCounts = useMemo(() => {
@@ -139,9 +188,11 @@ export function AttendanceSystemProvider({ children }) {
   // Sync shift active worker counts
   const shiftsWithCounts = useMemo(() => {
     return shifts.map((s) => {
-      const count = employees.filter(
-        (e) => e.shift_id === s.shift_code && e.status !== 'TERMINATED'
-      ).length;
+      const count = employees.filter((e) => {
+        if (e.status === 'TERMINATED') return false;
+        const empShift = e.shift_id || e.shiftId;
+        return empShift === s.id || (s.shift_code && empShift === s.shift_code);
+      }).length;
       return { ...s, activeWorkers: count };
     });
   }, [shifts, employees]);
@@ -162,25 +213,43 @@ export function AttendanceSystemProvider({ children }) {
     localStorage.setItem(`${STORAGE_KEY}_emps`, JSON.stringify(employees));
   }, [employees]);
 
-  const toggleMobileKillswitch = () => {
-    setMobileKillswitchActive((prev) => !prev);
+  const toggleMobileKillswitch = async () => {
+    const nextVal = !mobileKillswitchActive;
+    setMobileKillswitchActive(nextVal);
+    try {
+      await settingsService.updateSettings({
+        mobileAttendanceEnabled: !nextVal,
+      });
+    } catch (err) {
+      console.warn('Failed to persist mobile killswitch to backend:', err);
+    }
   };
 
-  const toggleDeptMobileAccess = (departmentCode) => {
+  const toggleDeptMobileAccess = async (departmentCode) => {
+    const current = departments.find((d) => d.department_code === departmentCode);
+    const newAllowed = !current?.allow_mobile_punch;
+
     setDepartments((prev) =>
       prev.map((d) =>
         d.department_code === departmentCode
-          ? { ...d, allow_mobile_punch: !d.allow_mobile_punch }
+          ? { ...d, allow_mobile_punch: newAllowed, isMobileEnabled: newAllowed }
           : d
       )
     );
+
+    try {
+      await departmentService.updateDepartment(departmentCode, {
+        isMobileEnabled: newAllowed,
+      });
+    } catch (err) {
+      console.warn('Failed to update department mobile access on backend:', err);
+    }
   };
 
   /**
-   * Update timings for a frontend shift.
+   * Update timings for a shift.
    */
-  const updateShiftTiming = (shiftCodeOrId, timingUpdates) => {
-    const code = normalizeShiftCode(shiftCodeOrId);
+  const updateShiftTiming = async (shiftCodeOrId, timingUpdates) => {
     const { startTime, endTime, breakDurationMins, overtimeBufferMins, maxOtHours } = timingUpdates;
 
     const validation = validateShiftTimings(startTime, endTime);
@@ -188,9 +257,12 @@ export function AttendanceSystemProvider({ children }) {
       throw new Error(validation.error);
     }
 
+    const target = shifts.find((s) => s.id === shiftCodeOrId || s.shift_code === shiftCodeOrId || s.name === shiftCodeOrId);
+    const targetId = target?.id || shiftCodeOrId;
+
     setShifts((prev) =>
       prev.map((s) => {
-        if (s.shift_code === code || s.id === shiftCodeOrId) {
+        if (s.id === targetId || s.shift_code === shiftCodeOrId || s.name === shiftCodeOrId) {
           return {
             ...s,
             startTime,
@@ -203,69 +275,217 @@ export function AttendanceSystemProvider({ children }) {
         return s;
       })
     );
+
+    try {
+      if (targetId) {
+        const cleanTime = (t) => {
+          if (!t) return '08:00:00';
+          const parts = String(t).trim().split(':');
+          const h = (parts[0] || '00').padStart(2, '0');
+          const m = (parts[1] || '00').padStart(2, '0');
+          const s = (parts[2] || '00').slice(0, 2).padStart(2, '0');
+          return `${h}:${m}:${s}`;
+        };
+
+        await shiftService.updateShift(targetId, {
+          startTime: cleanTime(startTime),
+          endTime: cleanTime(endTime),
+          breakDurationMinutes: Number(breakDurationMins || 60),
+          otLimitBufferMinutes: Number(overtimeBufferMins || 30),
+        });
+
+        // Refetch shifts
+        const freshShifts = await shiftService.getShifts();
+        if (Array.isArray(freshShifts) && freshShifts.length > 0) {
+          setShifts(
+            freshShifts.map((s) => ({
+              id: s.id,
+              shift_code: s.shift_code || s.shiftName || s.id,
+              title: s.shiftName || s.title || s.name,
+              name: s.shiftName || s.name || s.title,
+              startTime: s.startTime?.slice(0, 5) || '06:00',
+              endTime: s.endTime?.slice(0, 5) || '14:00',
+              breakDurationMins: s.breakDurationMinutes ?? s.breakDurationMins ?? 60,
+              overtimeBufferMins: s.otLimitBufferMinutes ?? s.overtimeBufferMins ?? 30,
+              maxOtHours: s.maxOtHours ?? 2,
+              description: s.description || 'Standard shift schedule.',
+              color: s.color || 'blue',
+              status: 'ACTIVE',
+            }))
+          );
+        }
+      }
+    } catch (err) {
+      console.error('Failed to update shift timing on backend:', err);
+      throw err;
+    }
   };
 
   /**
-   * Assign a list of employee IDs to a target shift (MORN, EVE, GEN)
+   * Assign a list of employee IDs to a target shift (UUID or shift code/name)
    */
-  const assignEmployeesToShift = (targetShiftCodeOrId, employeeIds) => {
-    const targetShiftCode = normalizeShiftCode(targetShiftCodeOrId);
+  const assignEmployeesToShift = async (targetShiftCodeOrId, employeeIds) => {
+    const targetShift = shifts.find(
+      (s) => s.id === targetShiftCodeOrId || s.shift_code === targetShiftCodeOrId || s.name === targetShiftCodeOrId
+    );
+    const shiftUuid = targetShift?.id || targetShiftCodeOrId;
     const idSet = new Set(employeeIds);
 
+    // Optimistically update employees state
     setEmployees((prev) =>
       prev.map((emp) => {
-        if (idSet.has(emp.id)) {
-          return { ...emp, shift_id: targetShiftCode };
+        const empCode = emp.employee_code || emp.id;
+        if (idSet.has(empCode) || idSet.has(emp.id)) {
+          return { ...emp, shift_id: shiftUuid, shiftId: shiftUuid };
+        }
+        if (emp.shift_id === shiftUuid || emp.shiftId === shiftUuid) {
+          return { ...emp, shift_id: null, shiftId: null };
         }
         return emp;
       })
     );
+
+    try {
+      if (shiftUuid) {
+        await shiftService.assignShift(shiftUuid, employeeIds);
+      }
+      // Re-sync with backend to ensure perfect consistency
+      const freshEmps = await employeeService.getEmployees({ limit: 100 });
+      if (freshEmps?.data && Array.isArray(freshEmps.data)) {
+        setEmployees(freshEmps.data.map(normalizeEmployee));
+      }
+    } catch (err) {
+      console.error('Failed to assign employees to shift on backend:', err);
+      throw err;
+    }
   };
 
   /**
    * Reassign a single employee to a shift
    */
-  const reassignEmployeeShift = (employeeId, targetShiftCodeOrId) => {
-    const targetShiftCode = normalizeShiftCode(targetShiftCodeOrId);
-    setEmployees((prev) =>
-      prev.map((emp) =>
-        emp.id === employeeId ? { ...emp, shift_id: targetShiftCode } : emp
-      )
-    );
+  const reassignEmployeeShift = async (employeeId, targetShiftCodeOrId) => {
+    await assignEmployeesToShift(targetShiftCodeOrId, [employeeId]);
   };
 
-  const addEmployee = (newEmp) => {
+  const addEmployee = async (newEmp) => {
     const normalized = normalizeEmployee(newEmp);
     setEmployees((prev) => [normalized, ...prev]);
+
+    try {
+      // Find matching shift in DB
+      let targetShiftId = newEmp.shiftId || newEmp.shift_id;
+      const matchedShift = shifts.find(
+        (s) => s.id === targetShiftId || s.shift_code === targetShiftId || s.name === targetShiftId
+      );
+      if (matchedShift?.id && matchedShift.id.length > 10) {
+        targetShiftId = matchedShift.id;
+      } else if (shifts.length > 0) {
+        targetShiftId = shifts[0].id;
+      }
+
+      // Find matching department in DB
+      let targetDeptCode = newEmp.departmentCode || newEmp.department_code;
+      const matchedDept = departments.find(
+        (d) => d.department_code === targetDeptCode || d.name === targetDeptCode
+      );
+      if (matchedDept?.department_code) {
+        targetDeptCode = matchedDept.department_code;
+      } else if (departments.length > 0) {
+        targetDeptCode = departments[0].department_code;
+      }
+
+      const [firstName, ...rest] = (newEmp.name || '').split(' ');
+      const payload = {
+        employeeCode: newEmp.employee_code || newEmp.employeeCode,
+        firstName: newEmp.firstName || firstName || 'Staff',
+        lastName: newEmp.lastName || rest.join(' ') || 'Member',
+        email: newEmp.email || `${(newEmp.employee_code || 'emp').toLowerCase()}@factory.internal`,
+        phone: newEmp.phone || '+1 555-0100',
+        role: newEmp.role || 'EMPLOYEE',
+        departmentCode: targetDeptCode,
+        shiftId: targetShiftId,
+        baseSalary: Number(newEmp.base_salary ?? newEmp.baseSalary ?? 25),
+        salaryType: (newEmp.salary_type || newEmp.salaryType || 'Hourly').toUpperCase(),
+        password: newEmp.password || 'SecurePassword123!',
+      };
+
+      await employeeService.createEmployee(payload);
+
+      // Re-fetch from backend to lock in real database row
+      const fresh = await employeeService.getEmployees({ limit: 100 });
+      if (fresh?.data && Array.isArray(fresh.data)) {
+        setEmployees(fresh.data.map(normalizeEmployee));
+      }
+    } catch (err) {
+      console.error('Backend addEmployee note:', err);
+      throw err;
+    }
   };
 
-  const updateEmployee = (id, updated) => {
+  const updateEmployee = async (id, updated) => {
     setEmployees((prev) =>
-      prev.map((e) => (e.id === id ? normalizeEmployee({ ...e, ...updated }) : e))
+      prev.map((e) =>
+        e.id === id || e.employee_code === id ? normalizeEmployee({ ...e, ...updated }) : e
+      )
     );
+
+    try {
+      await employeeService.updateEmployee(id, {
+        firstName: updated.firstName,
+        lastName: updated.lastName,
+        email: updated.email,
+        phone: updated.phone,
+        departmentCode: updated.department_code || updated.departmentCode,
+        shiftId: updated.shift_id || updated.shiftId,
+        baseSalary: updated.base_salary,
+        salaryType: updated.salary_type ? String(updated.salary_type).toUpperCase() : undefined,
+        isActive: updated.status ? updated.status === 'ACTIVE' : updated.isActive,
+      });
+    } catch (err) {
+      console.warn('Backend updateEmployee note:', err);
+    }
   };
 
-  const deleteEmployee = (id) => {
-    setEmployees((prev) => prev.filter((e) => e.id !== id));
+  const deleteEmployee = async (id) => {
+    setEmployees((prev) => prev.filter((e) => e.id !== id && e.employee_code !== id));
+
+    try {
+      await employeeService.deleteEmployee(id);
+    } catch (err) {
+      console.warn('Backend deleteEmployee note:', err);
+    }
   };
 
-  const addDepartment = (deptData) => {
+  const addDepartment = async (deptData) => {
     const cleanName = (deptData.name || '').trim();
     const newDept = {
-      id: deptData.id || `dept-${Date.now()}`,
+      id: deptData.id || deptData.department_code || `dept-${Date.now()}`,
       department_code: deptData.department_code || generateDepartmentCode(cleanName, departments),
+      departmentCode: deptData.department_code || generateDepartmentCode(cleanName, departments),
       name: deptData.name,
       description: deptData.description || '',
       allow_mobile_punch: deptData.allow_mobile_punch ?? false,
+      isMobileEnabled: deptData.allow_mobile_punch ?? false,
       manager: deptData.manager || '—',
       employeeCount: 0,
       ...deptData,
     };
     setDepartments((prev) => [...prev, newDept]);
+
+    try {
+      await departmentService.createDepartment({
+        departmentCode: newDept.department_code,
+        name: newDept.name,
+        isMobileEnabled: newDept.allow_mobile_punch,
+      });
+    } catch (err) {
+      console.warn('Backend createDepartment note:', err);
+    }
+
     return newDept;
   };
 
-  const updateDepartment = (deptCodeOrId, updates) => {
+  const updateDepartment = async (deptCodeOrId, updates) => {
     setDepartments((prev) =>
       prev.map((d) =>
         d.id === deptCodeOrId || d.department_code === deptCodeOrId
@@ -273,32 +493,162 @@ export function AttendanceSystemProvider({ children }) {
           : d
       )
     );
+
+    try {
+      await departmentService.updateDepartment(deptCodeOrId, {
+        name: updates.name,
+        isMobileEnabled: updates.allow_mobile_punch ?? updates.isMobileEnabled,
+      });
+    } catch (err) {
+      console.warn('Backend updateDepartment note:', err);
+    }
   };
 
-  const deleteDepartment = (deptCodeOrId) => {
+  const deleteDepartment = async (deptCodeOrId) => {
     setDepartments((prev) =>
       prev.filter((d) => d.id !== deptCodeOrId && d.department_code !== deptCodeOrId)
     );
+
+    try {
+      await departmentService.deleteDepartment(deptCodeOrId);
+    } catch (err) {
+      console.warn('Backend deleteDepartment note:', err);
+    }
   };
 
-  const addShift = (shiftData) => {
-    const newShift = {
-      id: shiftData.id || `shift-${Date.now()}`,
-      title: shiftData.name,
-      name: shiftData.name,
-      shift_code: shiftData.shift_code,
-      startTime: shiftData.startTime,
-      endTime: shiftData.endTime,
-      description: shiftData.description || 'Custom operational shift.',
-      color: shiftData.color || 'slate',
-      breakDurationMins: Number(shiftData.breakDurationMins),
-      overtimeBufferMins: Number(shiftData.overtimeBufferMins),
-      maxOtHours: Number(shiftData.maxOtHours || 0),
-      status: 'ACTIVE',
-      activeWorkers: 0,
-    };
-    setShifts((prev) => [...prev, newShift]);
-    return newShift;
+  const addShift = async (shiftData) => {
+    try {
+      const cleanTime = (t) => {
+        if (!t) return '08:00:00';
+        const parts = String(t).trim().split(':');
+        const h = (parts[0] || '00').padStart(2, '0');
+        const m = (parts[1] || '00').padStart(2, '0');
+        const s = (parts[2] || '00').slice(0, 2).padStart(2, '0');
+        return `${h}:${m}:${s}`;
+      };
+
+      const start = cleanTime(shiftData.startTime);
+      const end = cleanTime(shiftData.endTime);
+
+      const [sh, sm] = start.split(':').map(Number);
+      const [eh, em] = end.split(':').map(Number);
+      let diff = (eh * 60 + em) - (sh * 60 + sm);
+      if (diff <= 0) diff += 24 * 60;
+
+      await shiftService.createShift({
+        shiftName: shiftData.name.trim(),
+        startTime: start,
+        endTime: end,
+        scheduledDurationMinutes: diff,
+        breakDurationMinutes: Number(shiftData.breakDurationMins || 60),
+        otLimitBufferMinutes: Number(shiftData.overtimeBufferMins || 30),
+      });
+
+      // Refetch shifts list from backend to ensure real database persistence
+      const freshShifts = await shiftService.getShifts();
+      if (Array.isArray(freshShifts) && freshShifts.length > 0) {
+        setShifts(
+          freshShifts.map((s) => ({
+            id: s.id,
+            shift_code: s.shift_code || s.shiftName || s.id,
+            title: s.shiftName || s.title || s.name,
+            name: s.shiftName || s.name || s.title,
+            startTime: s.startTime?.slice(0, 5) || '06:00',
+            endTime: s.endTime?.slice(0, 5) || '14:00',
+            breakDurationMins: s.breakDurationMinutes ?? s.breakDurationMins ?? 60,
+            overtimeBufferMins: s.otLimitBufferMinutes ?? s.overtimeBufferMins ?? 30,
+            maxOtHours: s.maxOtHours ?? 2,
+            description: s.description || 'Standard shift schedule.',
+            color: s.color || 'blue',
+            status: 'ACTIVE',
+          }))
+        );
+      }
+    } catch (err) {
+      console.error('Failed to create shift on backend:', err);
+      throw err;
+    }
+  };
+
+  const deleteShift = async (shiftIdOrCode) => {
+    try {
+      const target = shifts.find(
+        (s) => s.id === shiftIdOrCode || s.shift_code === shiftIdOrCode || s.name === shiftIdOrCode
+      );
+      const targetId = target?.id || shiftIdOrCode;
+
+      if (targetId) {
+        await shiftService.deleteShift(targetId);
+      }
+
+      // Optimistically remove from state & unassign employees
+      setShifts((prev) => prev.filter((s) => s.id !== targetId && s.id !== shiftIdOrCode));
+      setEmployees((prev) =>
+        prev.map((e) =>
+          e.shift_id === targetId || e.shiftId === targetId
+            ? { ...e, shift_id: null, shiftId: null }
+            : e
+        )
+      );
+
+      // Re-sync with backend
+      const [freshShifts, freshEmps] = await Promise.all([
+        shiftService.getShifts(),
+        employeeService.getEmployees({ limit: 100 }),
+      ]);
+      if (Array.isArray(freshShifts)) {
+        setShifts(
+          freshShifts.map((s) => ({
+            id: s.id,
+            shift_code: s.shift_code || s.shiftName || s.id,
+            title: s.shiftName || s.title || s.name,
+            name: s.shiftName || s.name || s.title,
+            startTime: s.startTime?.slice(0, 5) || '06:00',
+            endTime: s.endTime?.slice(0, 5) || '14:00',
+            breakDurationMins: s.breakDurationMinutes ?? s.breakDurationMins ?? 60,
+            overtimeBufferMins: s.otLimitBufferMinutes ?? s.overtimeBufferMins ?? 30,
+            maxOtHours: s.maxOtHours ?? 2,
+            description: s.description || 'Standard shift schedule.',
+            color: s.color || 'blue',
+            status: 'ACTIVE',
+          }))
+        );
+      }
+      if (freshEmps?.data && Array.isArray(freshEmps.data)) {
+        setEmployees(freshEmps.data.map(normalizeEmployee));
+      }
+    } catch (err) {
+      console.error('Failed to delete shift on backend:', err);
+      throw err;
+    }
+  };
+
+  const recordManualAttendance = async (attendanceData) => {
+    try {
+      const res = await attendanceService.recordManual(attendanceData);
+      const freshRecent = await attendanceService.getRecentAttendance();
+      if (Array.isArray(freshRecent)) {
+        setRecentCheckins(freshRecent);
+      }
+      return res;
+    } catch (err) {
+      console.error('Manual attendance record failed:', err);
+      throw err;
+    }
+  };
+
+  const updateAttendanceRecord = async (sessionId, updateData) => {
+    try {
+      const res = await attendanceService.updateSession(sessionId, updateData);
+      const freshRecent = await attendanceService.getRecentAttendance();
+      if (Array.isArray(freshRecent)) {
+        setRecentCheckins(freshRecent);
+      }
+      return res;
+    } catch (err) {
+      console.error('Update attendance failed:', err);
+      throw err;
+    }
   };
 
   const value = {
@@ -315,6 +665,7 @@ export function AttendanceSystemProvider({ children }) {
     shifts: shiftsWithCounts,
     addShift,
     updateShiftTiming,
+    deleteShift,
     assignEmployeesToShift,
     reassignEmployeeShift,
     employees,
@@ -323,6 +674,10 @@ export function AttendanceSystemProvider({ children }) {
     deleteEmployee,
     recentCheckins,
     setRecentCheckins,
+    recordManualAttendance,
+    updateAttendanceRecord,
+    syncWithBackend,
+    isBackendLoaded,
   };
 
   return (

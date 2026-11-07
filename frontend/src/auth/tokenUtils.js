@@ -33,11 +33,20 @@ export function extractRole(token) {
 export function extractUser(token) {
   const payload = decodeToken(token);
   if (!payload) return null;
+  const name =
+    payload.name ||
+    [payload.firstName, payload.lastName].filter(Boolean).join(' ') ||
+    payload.employeeCode ||
+    'User';
   return {
-    id:    payload.sub ?? payload.id,
-    name:  payload.name,
-    email: payload.email,
-    role:  payload.role,
+    id:           payload.sub ?? payload.id ?? payload.employeeCode,
+    employeeCode: payload.employeeCode ?? payload.sub ?? payload.id,
+    name,
+    firstName:    payload.firstName,
+    lastName:     payload.lastName,
+    email:        payload.email,
+    role:         payload.role,
+    departmentCode: payload.departmentCode,
   };
 }
 

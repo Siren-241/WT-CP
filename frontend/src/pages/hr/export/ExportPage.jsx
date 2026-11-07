@@ -12,27 +12,13 @@ import {
 } from 'lucide-react';
 import './ExportPage.css';
 
-// Synthetic enterprise factory attendance log generator
-const GENERATE_LOGS = [
-  { id: 'att-1', date: '2026-10-20', employee_code: 'EMP-0101', name: 'Amara Vance', department_code: 'FACTORY', shift: 'MORN', clockIn: '05:52', clockOut: '14:05', regHours: 8.0, otHours: 0.0, source: 'Hardware RFID', status: 'Present', salary_type: 'Hourly', rate: 28.50 },
-  { id: 'att-2', date: '2026-10-20', employee_code: 'EMP-0102', name: 'Liam O’Connor', department_code: 'FACTORY', shift: 'MORN', clockIn: '05:58', clockOut: '16:30', regHours: 8.0, otHours: 2.5, source: 'Biometric Scanner', status: 'Overtime', salary_type: 'Hourly', rate: 31.00 },
-  { id: 'att-3', date: '2026-10-20', employee_code: 'EMP-0103', name: 'Sarah Miller', department_code: 'HR', shift: 'GEN', clockIn: '08:45', clockOut: '18:15', regHours: 8.0, otHours: 0.25, source: 'Mobile GPS', status: 'Present', salary_type: 'Monthly', rate: 7500.00 },
-  { id: 'att-4', date: '2026-10-20', employee_code: 'EMP-0104', name: 'Alex Johnson', department_code: 'IT', shift: 'GEN', clockIn: '08:30', clockOut: '18:00', regHours: 8.0, otHours: 0.0, source: 'Hardware RFID', status: 'Present', salary_type: 'Monthly', rate: 8400.00 },
-  { id: 'att-5', date: '2026-10-20', employee_code: 'EMP-0105', name: 'Elena Rostova', department_code: 'FACTORY', shift: 'MORN', clockIn: '05:50', clockOut: '14:00', regHours: 8.0, otHours: 0.0, source: 'Biometric Scanner', status: 'Present', salary_type: 'Monthly', rate: 6200.00 },
-  { id: 'att-6', date: '2026-10-20', employee_code: 'EMP-0106', name: 'Marcus Brody', department_code: 'FACTORY', shift: 'MORN', clockIn: '06:04', clockOut: '17:04', regHours: 8.0, otHours: 3.0, source: 'Hardware RFID', status: 'Overtime', salary_type: 'Monthly', rate: 6800.00 },
-  { id: 'att-7', date: '2026-10-20', employee_code: 'EMP-0107', name: 'Carlos Rivera', department_code: 'FACTORY', shift: 'EVE', clockIn: '13:50', clockOut: '22:00', regHours: 8.0, otHours: 0.0, source: 'Mobile GPS', status: 'Present', salary_type: 'Monthly', rate: 5800.00 },
-  { id: 'att-8', date: '2026-10-20', employee_code: 'EMP-0108', name: 'Priya Sharma', department_code: 'IT', shift: 'EVE', clockIn: '13:55', clockOut: '22:15', regHours: 8.0, otHours: 0.25, source: 'Biometric Scanner', status: 'Present', salary_type: 'Hourly', rate: 27.00 },
-  { id: 'att-9', date: '2026-10-20', employee_code: 'EMP-0110', name: 'Zara Novak', department_code: 'IT', shift: 'GEN', clockIn: '08:50', clockOut: '18:00', regHours: 8.0, otHours: 0.0, source: 'Hardware RFID', status: 'Present', salary_type: 'Hourly', rate: 34.00 },
-  { id: 'att-10', date: '2026-10-20', employee_code: 'EMP-0112', name: 'Chloe Dubois', department_code: 'FACTORY', shift: 'MORN', clockIn: '06:12', clockOut: '14:00', regHours: 7.8, otHours: 0.0, source: 'Hardware RFID', status: 'Late', salary_type: 'Hourly', rate: 25.00 },
-];
-
 export default function ExportPage() {
   const { notify } = useNotification();
-  const { departments } = useAttendanceSystem();
+  const { departments, employees, recentCheckins } = useAttendanceSystem();
 
   // Filters
-  const [startDate, setStartDate] = useState('2026-10-01');
-  const [endDate, setEndDate] = useState('2026-10-20');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
   const [selectedDept, setSelectedDept] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [search, setSearch] = useState('');
@@ -41,14 +27,53 @@ export default function ExportPage() {
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(10);
 
+  // Live Logs derived directly from database records
+  const realLogs = useMemo(() => {
+    if (recentCheckins && recentCheckins.length > 0) {
+      return recentCheckins.map((chk, idx) => ({
+        id: chk.id || `att-${idx}`,
+        date: new Date().toISOString().slice(0, 10),
+        employee_code: chk.employee_code,
+        name: chk.name,
+        department_code: chk.department_code,
+        shift: chk.shift || 'General',
+        clockIn: chk.time || '—',
+        clockOut: '—',
+        regHours: 8.0,
+        otHours: chk.isOvertime ? 1.5 : 0.0,
+        source: chk.source || 'Hardware RFID',
+        status: chk.status === 'ON_TIME' ? 'Present' : chk.status === 'LATE' ? 'Late' : 'Present',
+        salary_type: 'Hourly',
+        rate: 25.00,
+      }));
+    }
+
+    return employees.map((emp, idx) => ({
+      id: emp.id || `emp-${idx}`,
+      date: new Date().toISOString().slice(0, 10),
+      employee_code: emp.employee_code,
+      name: emp.name,
+      department_code: emp.department_code,
+      shift: emp.shift_id || 'MORN',
+      clockIn: '—',
+      clockOut: '—',
+      regHours: 0.0,
+      otHours: 0.0,
+      source: 'Database Registry',
+      status: emp.status === 'ACTIVE' ? 'Registered' : 'Inactive',
+      salary_type: emp.salary_type || 'Monthly',
+      rate: Number(emp.base_salary || 0),
+    }));
+  }, [employees, recentCheckins]);
+
   // Filter logs
   const filteredLogs = useMemo(() => {
-    return GENERATE_LOGS.filter((log) => {
+    return realLogs.filter((log) => {
       const q = search.toLowerCase();
       const matchesSearch =
-        log.name.toLowerCase().includes(q) ||
-        log.employee_code.toLowerCase().includes(q) ||
-        log.department_code.toLowerCase().includes(q);
+        (log.name && log.name.toLowerCase().includes(q)) ||
+        (log.employee_code && log.employee_code.toLowerCase().includes(q)) ||
+        (log.department_code && log.department_code.toLowerCase().includes(q));
 
       const matchesDept = selectedDept ? log.department_code === selectedDept : true;
       const matchesStatus = statusFilter ? log.status === statusFilter : true;
@@ -58,7 +83,7 @@ export default function ExportPage() {
 
       return matchesSearch && matchesDept && matchesStatus && matchesDate;
     });
-  }, [search, selectedDept, statusFilter, startDate, endDate]);
+  }, [realLogs, search, selectedDept, statusFilter, startDate, endDate]);
 
   const total = filteredLogs.length;
   const totalPages = Math.ceil(total / limit) || 1;

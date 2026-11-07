@@ -6,6 +6,7 @@ import { EmployeeModel } from "../models/employee.model.js";
 import { DepartmentModel } from "../models/department.model.js";
 import { ShiftModel } from "../models/shift.model.js";
 import { SettingsModel } from "../models/settings.model.js";
+import { query } from "../db/index.js";
 import { extractBiometricVector, vectorToPgString } from "../utils/biometrics.js";
 import {
   truncateEarlyArrival,
@@ -363,5 +364,177 @@ export const checkOut = asyncHandler(async (req, res) => {
       },
       "Check-out recorded successfully"
     )
+  );
+});
+
+/**
+ * @route   GET /api/v1/attendance/recent
+ * @desc    Fetch recent attendance check-in sessions
+ * @access  Private (All authenticated employees)
+ */
+export const getRecentAttendance = asyncHandler(async (req, res) => {
+  const result = await query(`
+    SELECT 
+      s.id,
+      s.employee_code,
+      e.first_name,
+      e.last_name,
+      e.department_code,
+      d.name AS department_name,
+      sh.shift_name AS shift,
+      s.source,
+      s.check_in_time,
+      s.check_out_time,
+      s.total_regular_minutes,
+      s.total_overtime_minutes,
+      s.status
+    FROM attendance_sessions s
+    LEFT JOIN employees e ON s.employee_code = e.employee_code
+    LEFT JOIN departments d ON e.department_code = d.department_code
+    LEFT JOIN shifts sh ON e.shift_id = sh.id
+    ORDER BY s.check_in_time DESC
+    LIMIT 50
+  `);
+
+  const formatted = result.rows.map((row) => ({
+    id: row.id,
+    employee_code: row.employee_code,
+    name: [row.first_name, row.last_name].filter(Boolean).join(" ") || row.employee_code,
+    department_code: row.department_code,
+    department: row.department_name,
+    shift: row.shift || "Standard",
+    time: row.check_in_time ? new Date(row.check_in_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : "—",
+    source: row.source === "HARDWARE" ? "Hardware RFID" : row.source === "MOBILE" ? "Mobile GPS" : "Web Portal",
+    terminal: row.source === "HARDWARE" ? "Main Gate Terminal" : "Employee Portal",
+    status: row.status === "ON_TIME" ? "ON_TIME" : row.status === "LATE" ? "LATE" : row.status === "OVERTIME" ? "OVERTIME" : "ON_TIME",
+    isOvertime: (row.total_overtime_minutes || 0) > 0,
+  }));
+
+  return res.status(200).json(
+    new ApiResponse(200, formatted, "Recent attendance fetched successfully")
+  );
+});
+
+/**
+ * @route   POST /api/v1/attendance/manual
+ * @desc    Manually record attendance (check in, check out, or status override) by HR/Admin
+ * @access  Private (SUPER_ADMIN, HR_MANAGER)
+ */
+export const recordManualAttendance = asyncHandler(async (req, res) => {
+  const { employeeCode, date, checkInTime, checkOutTime, status = "ON_TIME", source = "WEB" } = req.body;
+
+  if (!employeeCode || !employeeCode.trim()) {
+    throw new ApiError(400, "employeeCode is required");
+  }
+
+  const cleanCode = employeeCode.trim();
+  const employee = await EmployeeModel.findByEmployeeCode(cleanCode);
+  if (!employee) {
+    throw new ApiError(404, `Employee with code '${cleanCode}' not found`);
+  }
+
+  const attendanceDate = date || new Date().toISOString().slice(0, 10);
+  const effectiveCheckIn = checkInTime ? new Date(checkInTime) : new Date();
+  const effectiveCheckOut = checkOutTime ? new Date(checkOutTime) : null;
+
+  let totalRegularMinutes = 0;
+  let totalOvertimeMinutes = 0;
+  if (effectiveCheckOut && effectiveCheckIn) {
+    const elapsedMinutes = Math.max(0, Math.round((effectiveCheckOut.getTime() - effectiveCheckIn.getTime()) / 60000));
+    totalRegularMinutes = Math.min(elapsedMinutes, 480);
+    totalOvertimeMinutes = Math.max(0, elapsedMinutes - 480);
+  }
+
+  const text = `
+    INSERT INTO attendance_sessions (
+      employee_code,
+      attendance_date,
+      source,
+      check_in_time,
+      check_out_time,
+      total_regular_minutes,
+      total_overtime_minutes,
+      status,
+      created_at,
+      updated_at
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), NOW())
+    RETURNING *;
+  `;
+
+  const result = await query(text, [
+    employee.employee_code,
+    attendanceDate,
+    source,
+    effectiveCheckIn,
+    effectiveCheckOut,
+    totalRegularMinutes,
+    totalOvertimeMinutes,
+    status,
+  ]);
+
+  return res.status(201).json(
+    new ApiResponse(201, result.rows[0], "Attendance recorded successfully")
+  );
+});
+
+/**
+ * @route   PUT /api/v1/attendance/:sessionId
+ * @desc    Update existing attendance session by HR/Admin
+ * @access  Private (SUPER_ADMIN, HR_MANAGER)
+ */
+export const updateAttendanceSession = asyncHandler(async (req, res) => {
+  const { sessionId } = req.params;
+  const { status, checkInTime, checkOutTime, totalRegularMinutes, totalOvertimeMinutes } = req.body;
+
+  if (!sessionId) {
+    throw new ApiError(400, "sessionId parameter is required");
+  }
+
+  const updates = [];
+  const values = [];
+  let paramIdx = 1;
+
+  if (status !== undefined) {
+    updates.push(`status = $${paramIdx++}`);
+    values.push(status);
+  }
+  if (checkInTime !== undefined) {
+    updates.push(`check_in_time = $${paramIdx++}`);
+    values.push(new Date(checkInTime));
+  }
+  if (checkOutTime !== undefined) {
+    updates.push(`check_out_time = $${paramIdx++}`);
+    values.push(checkOutTime ? new Date(checkOutTime) : null);
+  }
+  if (totalRegularMinutes !== undefined) {
+    updates.push(`total_regular_minutes = $${paramIdx++}`);
+    values.push(Number(totalRegularMinutes));
+  }
+  if (totalOvertimeMinutes !== undefined) {
+    updates.push(`total_overtime_minutes = $${paramIdx++}`);
+    values.push(Number(totalOvertimeMinutes));
+  }
+
+  if (updates.length === 0) {
+    throw new ApiError(400, "No valid fields provided for update");
+  }
+
+  updates.push(`updated_at = NOW()`);
+  values.push(sessionId);
+
+  const text = `
+    UPDATE attendance_sessions
+    SET ${updates.join(", ")}
+    WHERE id = $${paramIdx}
+    RETURNING *;
+  `;
+
+  const result = await query(text, values);
+  if (result.rows.length === 0) {
+    throw new ApiError(404, `Attendance session '${sessionId}' not found`);
+  }
+
+  return res.status(200).json(
+    new ApiResponse(200, result.rows[0], "Attendance session updated successfully")
   );
 });

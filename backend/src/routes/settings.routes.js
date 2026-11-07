@@ -14,6 +14,9 @@ router.use(verifyJWT);
 router
   .route("/")
   .get(getSystemSettings)
-  .put(authorizeRoles(USER_ROLES.SUPER_ADMIN), updateSystemSettings);
+  .put(
+    authorizeRoles(USER_ROLES.SUPER_ADMIN, USER_ROLES.HR_MANAGER),
+    updateSystemSettings
+  );
 
 export default router;

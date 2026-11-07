@@ -8,9 +8,10 @@ import { ApiResponse } from "./utils/ApiResponse.js";
 const app = express();
 
 // Global Middlewares
+const corsOrigin = process.env.CORS_ORIGIN;
 app.use(
   cors({
-    origin: process.env.CORS_ORIGIN || "*",
+    origin: !corsOrigin || corsOrigin === "*" ? true : corsOrigin.split(","),
     credentials: true,
   })
 );
@@ -42,6 +43,7 @@ import settingsRouter from "./routes/settings.routes.js";
 import employeeRouter from "./routes/employee.routes.js";
 import hardwareRouter from "./routes/hardware.routes.js";
 import attendanceRouter from "./routes/attendance.routes.js";
+import exportRouter from "./routes/export.routes.js";
 
 // Routes Declaration
 app.use("/api/v1/auth", authRouter);
@@ -51,6 +53,7 @@ app.use("/api/v1/settings", settingsRouter);
 app.use("/api/v1/employees", employeeRouter);
 app.use("/api/v1/hardware", hardwareRouter);
 app.use("/api/v1/attendance", attendanceRouter);
+app.use("/api/v1/export", exportRouter);
 
 // 404 Route Handler
 app.use((req, res, next) => {

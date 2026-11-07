@@ -201,6 +201,36 @@
   gap: var(--space-2);
 }
 
+.shift-card__delete-btn {
+  color: var(--color-text-muted);
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-md);
+  transition: all var(--transition-fast);
+}
+
+.shift-card__delete-btn:hover {
+  background: rgba(244, 63, 94, 0.12) !important;
+  color: #f43f5e !important;
+  border-color: rgba(244, 63, 94, 0.35) !important;
+}
+
+.shift-summary-empty {
+  grid-column: 1 / -1;
+  padding: var(--space-8);
+  background: var(--color-surface);
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-xl);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+}
+
 /* ── FILTERS & SEARCH TOOLBAR ── */
 .shift-controls {
   display: flex;

@@ -14,7 +14,17 @@ import {
   isWifiAllowed,
   isWithinGeofence,
 } from "../utils/attendance.js";
-import { TRACKING_STATES } from "../constant.js";
+import { TRACKING_STATES, ATTENDANCE_STATUS } from "../constant.js";
+
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Validate UUID strings before they reach PostgreSQL.
+ * @param {string} value
+ * @returns {boolean}
+ */
+const isValidUuid = (value) => typeof value === "string" && UUID_REGEX.test(value);
 
 /**
  * @route   POST /api/v1/attendance/verify-face
@@ -364,4 +374,147 @@ export const checkOut = asyncHandler(async (req, res) => {
       "Check-out recorded successfully"
     )
   );
+});
+
+/**
+ * @route   POST /api/v1/attendance/sessions/:id/override
+ * @desc    Manually override an active or closed attendance session and record an audit entry
+ * @access  Private (SUPER_ADMIN, HR_MANAGER)
+ */
+export const overrideSession = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  const { checkInTime, checkOutTime, status, reason } = req.body;
+
+  if (!isValidUuid(id)) {
+    throw new ApiError(400, "Invalid attendance session id");
+  }
+
+  if (typeof reason !== "string" || reason.trim() === "") {
+    throw new ApiError(400, "reason is required and must be a non-empty string");
+  }
+
+  if (checkInTime === undefined && checkOutTime === undefined && status === undefined) {
+    throw new ApiError(
+      400,
+      "At least one of checkInTime, checkOutTime, or status is required"
+    );
+  }
+
+  const existingSession = await AttendanceModel.findById(id);
+  if (!existingSession) {
+    throw new ApiError(404, "Attendance session not found");
+  }
+
+  let normalizedCheckInTime;
+  if (checkInTime !== undefined) {
+    if (checkInTime === null) {
+      throw new ApiError(400, "checkInTime cannot be null");
+    }
+    const parsed = new Date(checkInTime);
+    if (isNaN(parsed.getTime())) {
+      throw new ApiError(400, "checkInTime must be a valid ISO timestamp");
+    }
+    normalizedCheckInTime = parsed.toISOString();
+  }
+
+  let normalizedCheckOutTime;
+  if (checkOutTime !== undefined) {
+    if (checkOutTime === null) {
+      normalizedCheckOutTime = null;
+    } else {
+      const parsed = new Date(checkOutTime);
+      if (isNaN(parsed.getTime())) {
+        throw new ApiError(400, "checkOutTime must be a valid ISO timestamp or null");
+      }
+      normalizedCheckOutTime = parsed.toISOString();
+    }
+  }
+
+  let normalizedStatus;
+  if (status !== undefined) {
+    normalizedStatus = typeof status === "string" ? status.toUpperCase() : status;
+    if (!Object.values(ATTENDANCE_STATUS).includes(normalizedStatus)) {
+      throw new ApiError(
+        400,
+        `status must be one of: ${Object.values(ATTENDANCE_STATUS).join(", ")}`
+      );
+    }
+  }
+
+  const effectiveCheckIn =
+    normalizedCheckInTime !== undefined
+      ? normalizedCheckInTime
+      : existingSession.check_in_time;
+  const effectiveCheckOut =
+    normalizedCheckOutTime !== undefined
+      ? normalizedCheckOutTime
+      : existingSession.check_out_time;
+
+  if (
+    effectiveCheckIn &&
+    effectiveCheckOut &&
+    new Date(effectiveCheckOut).getTime() < new Date(effectiveCheckIn).getTime()
+  ) {
+    throw new ApiError(400, "checkOutTime cannot be earlier than checkInTime");
+  }
+
+  const employee = await EmployeeModel.findByCode(existingSession.employee_code);
+  const shift = employee?.shift_id ? await ShiftModel.findById(employee.shift_id) : null;
+
+  const changes = {};
+  if (normalizedCheckInTime !== undefined) changes.checkInTime = normalizedCheckInTime;
+  if (normalizedCheckOutTime !== undefined) changes.checkOutTime = normalizedCheckOutTime;
+  if (normalizedStatus !== undefined) changes.status = normalizedStatus;
+
+  const updatedSession = await AttendanceModel.overrideSessionWithAudit(
+    id,
+    changes,
+    shift,
+    req.employee.employee_code,
+    reason.trim()
+  );
+
+  if (!updatedSession) {
+    throw new ApiError(404, "Attendance session not found");
+  }
+
+  return res
+    .status(200)
+    .json(new ApiResponse(200, null, "Session overridden successfully"));
+});
+
+/**
+ * @route   GET /api/v1/attendance/sessions/:id/audit-log
+ * @desc    Retrieve the manual modification audit trail for an attendance session
+ * @access  Private (SUPER_ADMIN, HR_MANAGER)
+ */
+export const getSessionAuditLog = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+
+  if (!isValidUuid(id)) {
+    throw new ApiError(400, "Invalid attendance session id");
+  }
+
+  const existingSession = await AttendanceModel.findById(id);
+  if (!existingSession) {
+    throw new ApiError(404, "Attendance session not found");
+  }
+
+  const auditLogs = await AttendanceModel.findAuditLogsBySessionId(id);
+
+  const data = auditLogs.map((log) => ({
+    modifiedAt: log.modified_at,
+    modifiedByEmployeeCode: log.modified_by_employee_code,
+    reason: log.reason,
+    previousCheckInTime: log.previous_check_in_time,
+    newCheckInTime: log.new_check_in_time,
+    previousCheckOutTime: log.previous_check_out_time,
+    newCheckOutTime: log.new_check_out_time,
+    previousStatus: log.previous_status,
+    newStatus: log.new_status,
+  }));
+
+  return res
+    .status(200)
+    .json(new ApiResponse(200, data, "Session audit log retrieved successfully"));
 });

@@ -1,4 +1,5 @@
-import { query } from "../db/index.js";
+import { query, getClient } from "../db/index.js";
+import { calculateShiftAttendance } from "../utils/attendance.js";
 
 export class AttendanceModel {
   /**
@@ -285,5 +286,176 @@ export class AttendanceModel {
 
     const result = await query(text, values);
     return result.rowCount;
+  }
+
+  /**
+   * Override an attendance session and atomically append a session audit ledger entry.
+   * The session row is locked for the duration of the transaction to prevent races.
+   * @param {string} sessionId
+   * @param {Object} changes - { checkInTime?, checkOutTime?, status? }
+   * @param {Object|null} shift - Employee shift definition for duration recalculation
+   * @param {string} modifiedByEmployeeCode
+   * @param {string} reason
+   * @returns {Promise<Object|null>} - Updated session row, or null when not found
+   */
+  static async overrideSessionWithAudit(
+    sessionId,
+    changes,
+    shift,
+    modifiedByEmployeeCode,
+    reason
+  ) {
+    const client = await getClient();
+
+    try {
+      await client.query("BEGIN");
+
+      const currentResult = await client.query(
+        `
+          SELECT
+            id,
+            employee_code,
+            attendance_date,
+            source,
+            check_in_time,
+            check_out_time,
+            total_regular_minutes,
+            total_overtime_minutes,
+            status
+          FROM attendance_sessions
+          WHERE id = $1
+          FOR UPDATE;
+        `,
+        [sessionId]
+      );
+
+      const current = currentResult.rows[0];
+      if (!current) {
+        await client.query("ROLLBACK");
+        return null;
+      }
+
+      const nextCheckIn =
+        changes.checkInTime !== undefined ? changes.checkInTime : current.check_in_time;
+      const nextCheckOut =
+        changes.checkOutTime !== undefined ? changes.checkOutTime : current.check_out_time;
+
+      let totalRegularMinutes = current.total_regular_minutes;
+      let totalOvertimeMinutes = current.total_overtime_minutes;
+      let calculatedStatus = current.status;
+
+      if (changes.checkInTime !== undefined || changes.checkOutTime !== undefined) {
+        if (nextCheckOut) {
+          const calculated = calculateShiftAttendance(nextCheckIn, nextCheckOut, shift);
+          totalRegularMinutes = calculated.totalRegularMinutes;
+          totalOvertimeMinutes = calculated.totalOvertimeMinutes;
+          calculatedStatus = calculated.status;
+        } else {
+          totalRegularMinutes = 0;
+          totalOvertimeMinutes = 0;
+          calculatedStatus = "IN_PROGRESS";
+        }
+      }
+
+      const nextStatus =
+        changes.status !== undefined ? changes.status : calculatedStatus;
+
+      const updateResult = await client.query(
+        `
+          UPDATE attendance_sessions
+          SET
+            check_in_time = $1,
+            check_out_time = $2,
+            total_regular_minutes = $3,
+            total_overtime_minutes = $4,
+            status = $5,
+            updated_at = NOW()
+          WHERE id = $6
+          RETURNING
+            id,
+            employee_code,
+            attendance_date,
+            source,
+            check_in_time,
+            check_out_time,
+            total_regular_minutes,
+            total_overtime_minutes,
+            status,
+            created_at,
+            updated_at;
+        `,
+        [
+          nextCheckIn,
+          nextCheckOut,
+          totalRegularMinutes,
+          totalOvertimeMinutes,
+          nextStatus,
+          sessionId,
+        ]
+      );
+
+      await client.query(
+        `
+          INSERT INTO session_audit_logs (
+            session_id,
+            modified_by_employee_code,
+            reason,
+            previous_check_in_time,
+            new_check_in_time,
+            previous_check_out_time,
+            new_check_out_time,
+            previous_status,
+            new_status
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9);
+        `,
+        [
+          sessionId,
+          modifiedByEmployeeCode,
+          reason,
+          current.check_in_time,
+          nextCheckIn,
+          current.check_out_time,
+          nextCheckOut,
+          current.status,
+          nextStatus,
+        ]
+      );
+
+      await client.query("COMMIT");
+      return updateResult.rows[0];
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  /**
+   * Retrieve the audit ledger for an attendance session, newest first.
+   * @param {string} sessionId
+   * @returns {Promise<Array<Object>>}
+   */
+  static async findAuditLogsBySessionId(sessionId) {
+    const text = `
+      SELECT
+        id,
+        session_id,
+        modified_at,
+        modified_by_employee_code,
+        reason,
+        previous_check_in_time,
+        new_check_in_time,
+        previous_check_out_time,
+        new_check_out_time,
+        previous_status,
+        new_status
+      FROM session_audit_logs
+      WHERE session_id = $1
+      ORDER BY modified_at DESC;
+    `;
+
+    const result = await query(text, [sessionId]);
+    return result.rows;
   }
 }

@@ -1,6 +1,6 @@
-# Implemented APIs Guide (Phase 1 to Phase 4)
+# Implemented APIs Guide (Phase 1 to Phase 4, Phase 6)
 
-Comprehensive guide containing all completed endpoints for **Phase 1 (Authentication & Security)**, **Phase 2 (Master Data & Configuration)**, **Phase 3 (Employee & Biometric Management)**, and **Phase 4 (Hardware Integration & Attendance Core)**, complete with sample requests, responses, and Postman testing instructions.
+Comprehensive guide containing all completed endpoints for **Phase 1 (Authentication & Security)**, **Phase 2 (Master Data & Configuration)**, **Phase 3 (Employee & Biometric Management)**, **Phase 4 (Hardware Integration & Attendance Core)**, and **Phase 6 (System Maintenance & Audit)**, complete with sample requests, responses, and Postman testing instructions.
 
 ---
 
@@ -46,6 +46,9 @@ Comprehensive guide containing all completed endpoints for **Phase 1 (Authentica
     - [1. Face Verification Check-In](#1-face-verification-check-in)
     - [2. High-Frequency Tracking Pings](#2-high-frequency-tracking-pings)
     - [3. Attendance Check-Out](#3-attendance-check-out)
+- [Phase 6: System Maintenance & Audit Module](#phase-6-system-maintenance--audit-module)
+  - [Attendance Session Override](#attendance-session-override)
+  - [Attendance Session Audit Log](#attendance-session-audit-log)
 
 ---
 
@@ -1136,6 +1139,83 @@ Manually terminate active Web or Mobile attendance session. Executes automatic r
     "status": "PRESENT"
   },
   "message": "Check-out recorded successfully",
+  "success": true
+}
+```
+
+---
+
+## Phase 6: System Maintenance & Audit Module
+
+### Attendance Session Override
+Manually override an active or closed attendance session. An audit ledger entry is created automatically within the same database transaction, recording the acting HR/Admin employee code.
+
+* **Method**: `POST`
+* **URL**: `http://localhost:8000/api/v1/attendance/sessions/:id/override`
+* **Access**: Private (`SUPER_ADMIN`, `HR_MANAGER`)
+* **Headers**:
+  ```http
+  Authorization: Bearer <TOKEN>
+  Content-Type: application/json
+  ```
+* **Request Body**:
+```json
+{
+  "checkInTime": "2026-10-07T08:00:00Z",
+  "checkOutTime": "2026-10-07T17:00:00Z",
+  "status": "PRESENT",
+  "reason": "Employee forgotten clock-out confirmed by supervisor"
+}
+```
+
+**Validation Rules:**
+- `reason` is required and must be non-empty.
+- At least one of `checkInTime`, `checkOutTime`, or `status` is required.
+- `status` must be a valid attendance status.
+- `checkOutTime` cannot be earlier than `checkInTime`.
+- Regular/overtime minutes are recalculated from the overridden times using the employee's shift.
+
+##### Response (`200 OK`)
+```json
+{
+  "statusCode": 200,
+  "data": null,
+  "message": "Session overridden successfully",
+  "success": true
+}
+```
+
+---
+
+### Attendance Session Audit Log
+Retrieve the manual modification audit trail for a specific attendance session, newest first.
+
+* **Method**: `GET`
+* **URL**: `http://localhost:8000/api/v1/attendance/sessions/:id/audit-log`
+* **Access**: Private (`SUPER_ADMIN`, `HR_MANAGER`)
+* **Headers**:
+  ```http
+  Authorization: Bearer <TOKEN>
+  ```
+
+##### Response (`200 OK`)
+```json
+{
+  "statusCode": 200,
+  "data": [
+    {
+      "modifiedAt": "2026-10-08T09:15:00.000Z",
+      "modifiedByEmployeeCode": "EMP-001",
+      "reason": "Employee forgotten clock-out confirmed by supervisor",
+      "previousCheckInTime": "2026-10-07T08:00:00.000Z",
+      "newCheckInTime": "2026-10-07T08:00:00.000Z",
+      "previousCheckOutTime": null,
+      "newCheckOutTime": "2026-10-07T17:00:00.000Z",
+      "previousStatus": "IN_PROGRESS",
+      "newStatus": "PRESENT"
+    }
+  ],
+  "message": "Session audit log retrieved successfully",
   "success": true
 }
 ```

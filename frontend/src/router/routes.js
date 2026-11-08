@@ -22,6 +22,10 @@ export const ROUTES = {
     SHIFTS:             '/hr/shifts',
     SHIFT_ASSIGN:       '/hr/shifts/:id/assign',
     EXPORT:             '/hr/export',
+    LEAVE:              '/hr/leave',
+    LEAVE_REQUESTS:     '/hr/leave/requests',
+    LEAVE_POLICY:       '/hr/leave/policy',
+    EMPLOYEE_LEAVE:     '/hr/employees/:id/leave',
   },
 
   // Admin Module

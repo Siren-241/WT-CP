@@ -22,7 +22,10 @@ import {
   DollarSign,
   Phone,
   Mail,
+  CalendarDays,
 } from 'lucide-react';
+import { buildPath, ROUTES } from '@router/routes';
+import { Link } from 'react-router-dom';
 import './EmployeeListPage.css';
 
 export default function EmployeeListPage() {
@@ -328,6 +331,13 @@ export default function EmployeeListPage() {
                       >
                         <Edit2 size={14} /> Edit
                       </button>
+                      <Link
+                        className="btn btn--outline btn--sm emp-action-btn"
+                        title="View Leave Balance"
+                        to={buildPath(ROUTES.HR.EMPLOYEE_LEAVE, { id: emp.id })}
+                      >
+                        <CalendarDays size={14} /> Leave Balance
+                      </Link>
                       <button
                         className="btn-icon-danger"
                         title="Delete Employee"

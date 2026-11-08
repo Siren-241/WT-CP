@@ -136,6 +136,92 @@ input:checked + .slider--lg:before {
   width: 100%;
 }
 
+.grace-management-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.grace-section-header,
+.grace-actions,
+.grace-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.grace-section-description,
+.grace-history span {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.grace-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.grace-summary-grid > div {
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-2);
+}
+
+.grace-summary-grid span {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.grace-summary-grid strong {
+  display: block;
+  margin-top: var(--space-1);
+  font-size: var(--text-xl);
+}
+
+.grace-tabs {
+  display: flex;
+  gap: var(--space-2);
+  overflow-x: auto;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.grace-tab {
+  padding: var(--space-3) var(--space-2);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  border-bottom: 2px solid transparent;
+}
+
+.grace-tab--active {
+  color: var(--color-primary);
+  border-bottom-color: var(--color-primary);
+  font-weight: var(--font-weight-semibold);
+}
+
+.grace-toolbar .form-input { max-width: 360px; }
+.grace-table-wrap { overflow-x: auto; }
+.grace-table { width: 100%; min-width: 1000px; border-collapse: collapse; }
+.grace-table th, .grace-table td { padding: var(--space-3); text-align: left; border-bottom: 1px solid var(--color-border-subtle); vertical-align: middle; font-size: var(--text-sm); }
+.grace-table th { color: var(--color-text-muted); font-size: var(--text-xs); text-transform: uppercase; }
+.grace-empty { text-align: center !important; color: var(--color-text-muted); padding: var(--space-8) !important; }
+.grace-row-actions { display: flex; gap: var(--space-2); }
+.btn-icon { width: 30px; height: 30px; border: 1px solid var(--color-border); border-radius: var(--radius-md); display: inline-flex; align-items: center; justify-content: center; color: var(--color-text-secondary); }
+.btn-icon:hover { color: var(--color-primary); border-color: var(--color-primary); }
+.grace-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
+.grace-form label { display: flex; flex-direction: column; gap: var(--space-2); font-size: var(--text-sm); color: var(--color-text-secondary); }
+.grace-form-full { grid-column: 1 / -1; }
+.switch-label { flex-direction: row !important; align-items: center; }
+.grace-history { display: flex; flex-direction: column; gap: var(--space-3); }
+.grace-history > div { padding: var(--space-3); border-bottom: 1px solid var(--color-border-subtle); }
+.grace-history span { display: block; margin-top: var(--space-1); }
+@media (max-width: 900px) { .grace-summary-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .grace-summary-grid, .grace-form { grid-template-columns: 1fr; } .grace-form-full { grid-column: auto; } }
+
 .settings-section {
   display: flex;
   flex-direction: column;

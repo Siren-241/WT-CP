@@ -9,6 +9,7 @@ import {
   generateDepartmentCode,
   getDepartmentPrefix,
 } from '@config/factoryConfig';
+import { validateOutdoorAttendance, recordGraceUsage } from '@api/geofenceGraceService';
 
 const AttendanceSystemContext = createContext(null);
 
@@ -323,6 +324,8 @@ export function AttendanceSystemProvider({ children }) {
     deleteEmployee,
     recentCheckins,
     setRecentCheckins,
+    validateOutdoorAttendance,
+    recordGraceUsage,
   };
 
   return (

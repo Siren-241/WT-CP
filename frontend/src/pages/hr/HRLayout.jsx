@@ -9,6 +9,7 @@ import {
   Clock,
   FileSpreadsheet,
   SlidersHorizontal,
+  CalendarDays,
 } from 'lucide-react';
 
 const HR_NAV = [
@@ -17,6 +18,11 @@ const HR_NAV = [
   { label: 'Departments', icon: <Building2 size={18} />,       to: ROUTES.HR.DEPARTMENTS },
   { label: 'Shifts',      icon: <Clock size={18} />,           to: ROUTES.HR.SHIFTS },
   { label: 'Reports & Export', icon: <FileSpreadsheet size={18} />, to: ROUTES.HR.EXPORT },
+  { label: 'Leave Management', icon: <CalendarDays size={18} />, to: ROUTES.HR.LEAVE, children: [
+    { label: 'Leave Dashboard', to: ROUTES.HR.LEAVE },
+    { label: 'Leave Requests', to: ROUTES.HR.LEAVE_REQUESTS },
+    { label: 'Leave Policy Settings', to: ROUTES.HR.LEAVE_POLICY, adminOnly: true },
+  ] },
   {
     label: 'System & Killswitch',
     icon: <SlidersHorizontal size={18} />,
@@ -43,7 +49,11 @@ export default function HRLayout() {
   const { role } = useAuth();
   const isSuperAdmin = role === ROLES.SUPER_ADMIN;
 
-  const filteredNav = HR_NAV.filter(item => !item.adminOnly || isSuperAdmin);
+  const filteredNav = HR_NAV
+    .filter(item => !item.adminOnly || isSuperAdmin)
+    .map(item => item.children
+      ? { ...item, children: item.children.filter(child => !child.adminOnly || isSuperAdmin) }
+      : item);
 
   return <AppShell navItems={filteredNav} sidebarTitle="Factory Attendance" />;
 }

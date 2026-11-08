@@ -26,6 +26,10 @@ import DepartmentFormPage    from '@pages/hr/departments/DepartmentFormPage';
 import ShiftListPage         from '@pages/hr/shifts/ShiftListPage';
 import ShiftAssignPage       from '@pages/hr/shifts/ShiftAssignPage';
 import ExportPage            from '@pages/hr/export/ExportPage';
+import LeaveDashboardPage    from '@pages/hr/leave/LeaveDashboardPage';
+import LeaveRequestsPage     from '@pages/hr/leave/LeaveRequestsPage';
+import LeavePolicyPage       from '@pages/hr/leave/LeavePolicyPage';
+import EmployeeLeaveDetailsPage from '@pages/hr/leave/EmployeeLeaveDetailsPage';
 
 // Admin module
 import AdminLayout           from '@pages/admin/AdminLayout';
@@ -78,6 +82,12 @@ const router = createBrowserRouter([
               { path: '/hr/shifts/calendar',           element: <Navigate to={ROUTES.HR.SHIFTS} replace /> },
               { path: ROUTES.HR.SHIFT_ASSIGN,          element: <ShiftAssignPage /> },
               { path: ROUTES.HR.EXPORT,                element: <ExportPage /> },
+              { path: ROUTES.HR.LEAVE,                 element: <LeaveDashboardPage /> },
+              { path: ROUTES.HR.LEAVE_REQUESTS,        element: <LeaveRequestsPage /> },
+              { element: <RoleGuard allowedRoles={ADMIN_ROLES} />, children: [
+                { path: ROUTES.HR.LEAVE_POLICY,          element: <LeavePolicyPage /> },
+              ] },
+              { path: ROUTES.HR.EMPLOYEE_LEAVE,         element: <EmployeeLeaveDetailsPage /> },
             ],
           },
         ],

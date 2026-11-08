@@ -1,316 +1,219 @@
-import { useState, useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useAttendanceSystem } from '@context/AttendanceSystemContext';
 import { useNotification } from '@context/NotificationContext';
 import { downloadFile } from '@utils/downloadFile';
+import { buildMonthlyReport } from '@api/monthlyReportService';
+import * as XLSX from 'xlsx';
 import Card from '@components/common/Card';
-import Badge from '@components/common/Badge';
-import Avatar from '@components/common/Avatar';
 import TablePagination from '@components/tables/TablePagination';
 import {
   Download,
+  FileSpreadsheet,
+  FileText,
+  RotateCcw,
   Search,
 } from 'lucide-react';
 import './ExportPage.css';
 
-// Synthetic enterprise factory attendance log generator
-const GENERATE_LOGS = [
-  { id: 'att-1', date: '2026-10-20', employee_code: 'EMP-0101', name: 'Amara Vance', department_code: 'FACTORY', shift: 'MORN', clockIn: '05:52', clockOut: '14:05', regHours: 8.0, otHours: 0.0, source: 'Hardware RFID', status: 'Present', salary_type: 'Hourly', rate: 28.50 },
-  { id: 'att-2', date: '2026-10-20', employee_code: 'EMP-0102', name: 'Liam O’Connor', department_code: 'FACTORY', shift: 'MORN', clockIn: '05:58', clockOut: '16:30', regHours: 8.0, otHours: 2.5, source: 'Biometric Scanner', status: 'Overtime', salary_type: 'Hourly', rate: 31.00 },
-  { id: 'att-3', date: '2026-10-20', employee_code: 'EMP-0103', name: 'Sarah Miller', department_code: 'HR', shift: 'GEN', clockIn: '08:45', clockOut: '18:15', regHours: 8.0, otHours: 0.25, source: 'Mobile GPS', status: 'Present', salary_type: 'Monthly', rate: 7500.00 },
-  { id: 'att-4', date: '2026-10-20', employee_code: 'EMP-0104', name: 'Alex Johnson', department_code: 'IT', shift: 'GEN', clockIn: '08:30', clockOut: '18:00', regHours: 8.0, otHours: 0.0, source: 'Hardware RFID', status: 'Present', salary_type: 'Monthly', rate: 8400.00 },
-  { id: 'att-5', date: '2026-10-20', employee_code: 'EMP-0105', name: 'Elena Rostova', department_code: 'FACTORY', shift: 'MORN', clockIn: '05:50', clockOut: '14:00', regHours: 8.0, otHours: 0.0, source: 'Biometric Scanner', status: 'Present', salary_type: 'Monthly', rate: 6200.00 },
-  { id: 'att-6', date: '2026-10-20', employee_code: 'EMP-0106', name: 'Marcus Brody', department_code: 'FACTORY', shift: 'MORN', clockIn: '06:04', clockOut: '17:04', regHours: 8.0, otHours: 3.0, source: 'Hardware RFID', status: 'Overtime', salary_type: 'Monthly', rate: 6800.00 },
-  { id: 'att-7', date: '2026-10-20', employee_code: 'EMP-0107', name: 'Carlos Rivera', department_code: 'FACTORY', shift: 'EVE', clockIn: '13:50', clockOut: '22:00', regHours: 8.0, otHours: 0.0, source: 'Mobile GPS', status: 'Present', salary_type: 'Monthly', rate: 5800.00 },
-  { id: 'att-8', date: '2026-10-20', employee_code: 'EMP-0108', name: 'Priya Sharma', department_code: 'IT', shift: 'EVE', clockIn: '13:55', clockOut: '22:15', regHours: 8.0, otHours: 0.25, source: 'Biometric Scanner', status: 'Present', salary_type: 'Hourly', rate: 27.00 },
-  { id: 'att-9', date: '2026-10-20', employee_code: 'EMP-0110', name: 'Zara Novak', department_code: 'IT', shift: 'GEN', clockIn: '08:50', clockOut: '18:00', regHours: 8.0, otHours: 0.0, source: 'Hardware RFID', status: 'Present', salary_type: 'Hourly', rate: 34.00 },
-  { id: 'att-10', date: '2026-10-20', employee_code: 'EMP-0112', name: 'Chloe Dubois', department_code: 'FACTORY', shift: 'MORN', clockIn: '06:12', clockOut: '14:00', regHours: 7.8, otHours: 0.0, source: 'Hardware RFID', status: 'Late', salary_type: 'Hourly', rate: 25.00 },
+const REPORT_CATEGORIES = [
+  { value: 'attendance', label: 'Attendance Report' },
+  { value: 'employee', label: 'Employee Report' },
+  { value: 'leave', label: 'Leave Report' },
+  { value: 'shift', label: 'Shift Report' },
+  { value: 'department', label: 'Department Report' },
+  { value: 'payroll', label: 'Payroll Report' },
 ];
+
+const REPORT_TITLES = Object.fromEntries(REPORT_CATEGORIES.map(({ value, label }) => [value, label]));
+
+function getReportRows(category, report) {
+  if (category === 'employee') return report.employeeRows.map((row) => ({
+    'Employee Code': row.employeeCode,
+    'Employee Name': row.employeeName,
+    Department: row.department,
+    Designation: row.designation,
+    'Employment Status': row.status,
+    Shift: row.shift,
+  }));
+  if (category === 'leave') return report.employeeRows.map((row) => ({
+    'Employee Code': row.employeeCode,
+    'Employee Name': row.employeeName,
+    'Casual Leave Used': row.leaveSummary.CL || 0,
+    'Sick Leave Used': row.leaveSummary.SL || 0,
+    'Earned Leave Used': row.leaveSummary.EL || 0,
+    'Unpaid Leave (LOP)': row.leaveSummary.LWP || 0,
+    'Remaining Paid Balance': row.remainingPaidBalance,
+    'Pending Requests': row.pendingLeaveRequests,
+  }));
+  if (category === 'shift') return report.shiftRows.map((row) => ({
+    Shift: row.shift,
+    'Employee Count': row.employeeCount,
+    'Present Days': row.presentDays,
+    'Late Arrivals': row.lateArrivals,
+    'Missed Punches': row.missedPunches,
+    'Working Hours': row.workingHours,
+  }));
+  if (category === 'department') return report.departmentRows.map((row) => ({
+    Department: row.department,
+    'Employee Count': row.employeeCount,
+    'Attendance %': row.attendancePercentage,
+    Absenteeism: row.absenteeism,
+    'Leave Utilization': row.leaveUtilization,
+    'Working Hours': row.workingHours,
+  }));
+  if (category === 'payroll') return report.employeeRows.map((row) => ({
+    'Employee Code': row.employeeCode,
+    'Employee Name': row.employeeName,
+    Department: row.department,
+    'Working Days': row.workingDays,
+    'Working Hours': row.workingHours,
+    'Overtime Hours': row.overtimeHours,
+    'Leave Days': row.leaveDays,
+    'Attendance %': row.workingDays ? Number(((row.presentDays / row.workingDays) * 100).toFixed(1)) : 0,
+  }));
+  return report.employeeRows.map((row) => ({
+    'Employee Code': row.employeeCode,
+    'Employee Name': row.employeeName,
+    Department: row.department,
+    'Working Days': row.workingDays,
+    'Present Days': row.presentDays,
+    'Absent Days': row.absentDays,
+    'Late Arrivals': row.lateArrivals,
+    'Early Departures': row.earlyDepartures,
+    'Overtime Hours': row.overtimeHours,
+    'Half Days': row.halfDays,
+  }));
+}
 
 export default function ExportPage() {
   const { notify } = useNotification();
-  const { departments } = useAttendanceSystem();
-
-  // Filters
-  const [startDate, setStartDate] = useState('2026-10-01');
-  const [endDate, setEndDate] = useState('2026-10-20');
-  const [selectedDept, setSelectedDept] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
-  const [search, setSearch] = useState('');
-
-  // Pagination
+  const { departments, employees, shifts, recentCheckins } = useAttendanceSystem();
+  const now = new Date();
+  const [reportMonth, setReportMonth] = useState(String(now.getMonth() + 1).padStart(2, '0'));
+  const [reportYear, setReportYear] = useState(String(now.getFullYear()));
+  const [reportDepartment, setReportDepartment] = useState('');
+  const [reportEmployee, setReportEmployee] = useState('');
+  const [reportShift, setReportShift] = useState('');
+  const [reportCategory, setReportCategory] = useState('attendance');
+  const [tableSearch, setTableSearch] = useState('');
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(10);
 
-  // Filter logs
-  const filteredLogs = useMemo(() => {
-    return GENERATE_LOGS.filter((log) => {
-      const q = search.toLowerCase();
-      const matchesSearch =
-        log.name.toLowerCase().includes(q) ||
-        log.employee_code.toLowerCase().includes(q) ||
-        log.department_code.toLowerCase().includes(q);
+  const monthlyReport = useMemo(() => buildMonthlyReport({
+    year: Number(reportYear),
+    month: Number(reportMonth),
+    category: reportCategory,
+    department: reportDepartment,
+    employee: reportEmployee,
+    shift: reportShift,
+    employees,
+    departments,
+    shifts,
+    checkins: recentCheckins,
+  }), [reportYear, reportMonth, reportCategory, reportDepartment, reportEmployee, reportShift, employees, departments, shifts, recentCheckins]);
 
-      const matchesDept = selectedDept ? log.department_code === selectedDept : true;
-      const matchesStatus = statusFilter ? log.status === statusFilter : true;
-      const matchesDate =
-        (!startDate || log.date >= startDate) &&
-        (!endDate || log.date <= endDate);
+  const reportRows = useMemo(() => getReportRows(reportCategory, monthlyReport), [monthlyReport, reportCategory]);
+  const visibleRows = useMemo(() => {
+    const query = tableSearch.trim().toLowerCase();
+    if (!query) return reportRows;
+    return reportRows.filter((row) => Object.values(row).some((value) => String(value ?? '').toLowerCase().includes(query)));
+  }, [reportRows, tableSearch]);
+  const totalPages = Math.ceil(visibleRows.length / limit) || 1;
+  const paginatedRows = visibleRows.slice((page - 1) * limit, page * limit);
+  const columns = reportRows.length ? Object.keys(reportRows[0]) : [];
 
-      return matchesSearch && matchesDept && matchesStatus && matchesDate;
-    });
-  }, [search, selectedDept, statusFilter, startDate, endDate]);
+  const resetFilters = () => {
+    setReportMonth(String(now.getMonth() + 1).padStart(2, '0'));
+    setReportYear(String(now.getFullYear()));
+    setReportDepartment('');
+    setReportEmployee('');
+    setReportShift('');
+    setReportCategory('attendance');
+    setTableSearch('');
+    setPage(1);
+  };
 
-  const total = filteredLogs.length;
-  const totalPages = Math.ceil(total / limit) || 1;
-  const paginatedLogs = useMemo(() => {
-    const start = (page - 1) * limit;
-    return filteredLogs.slice(start, start + limit);
-  }, [filteredLogs, page, limit]);
-
-  // Enterprise Payroll CSV Export Trigger
-  const handleDownloadExport = () => {
-    const headers = [
-      'Record ID',
-      'Date',
-      'Employee Code',
-      'Full Name',
-      'Department Code',
-      'Shift Code',
-      'Clock In',
-      'Clock Out',
-      'Regular Hours',
-      'Overtime Hours',
-      'Total Hours',
-      'Salary Type',
-      'Rate ($)',
-      'Estimated Gross Pay ($)',
-      'Punch Terminal Source',
-      'Status',
+  const exportMonthlyReport = (format) => {
+    const metadata = [
+      ['Report', REPORT_TITLES[reportCategory]],
+      ['Period', `${reportYear}-${reportMonth}`],
+      ['Department', reportDepartment || 'All Departments'],
+      ['Employee', employees.find((item) => item.id === reportEmployee)?.name || 'All Employees'],
+      ['Shift', reportShift || 'All Shifts'],
+      [],
     ];
-
-    const rows = filteredLogs.map((l) => {
-      const totalHours = l.regHours + l.otHours;
-      const estPay =
-        l.salary_type === 'Hourly'
-          ? (l.regHours * l.rate + l.otHours * l.rate * 1.5).toFixed(2)
-          : ((l.rate / 160) * l.regHours + l.otHours * (l.rate / 160) * 1.5).toFixed(2);
-
-      return [
-        l.id,
-        l.date,
-        l.employee_code,
-        `"${l.name}"`,
-        l.department_code,
-        l.shift,
-        l.clockIn,
-        l.clockOut,
-        l.regHours,
-        l.otHours,
-        totalHours,
-        l.salary_type,
-        l.rate,
-        estPay,
-        `"${l.source}"`,
-        l.status,
-      ].join(',');
-    });
-
-    const csvContent = [headers.join(','), ...rows].join('\n');
-    const filename = `Factory_Attendance_Payroll_${startDate || 'start'}_to_${endDate || 'end'}_${Date.now()}.csv`;
-
-    downloadFile(csvContent, filename, 'text/csv');
-    notify.success(`Enterprise Payroll CSV exported (${filteredLogs.length} records).`);
+    const sheet = XLSX.utils.aoa_to_sheet([
+      ...metadata,
+      ...(reportRows.length ? [columns, ...reportRows.map((row) => columns.map((column) => row[column]))] : [['No records available']]),
+    ]);
+    if (format === 'xlsx') {
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, sheet, 'Report');
+      XLSX.writeFile(workbook, `Attendance_Report_${reportYear}_${reportMonth}.xlsx`);
+    } else {
+      downloadFile(XLSX.utils.sheet_to_csv(sheet), `Attendance_Report_${reportYear}_${reportMonth}.csv`, 'text/csv');
+    }
+    notify.success(`${REPORT_TITLES[reportCategory]} exported as ${format.toUpperCase()}.`);
   };
 
   return (
     <div className="export-page animate-fade-in">
-      <div className="export-page__header">
-        <div>
-          <h1 className="page-title">Attendance Reporting & Payroll Export</h1>
-          <p className="page-subtitle">
-            Audited worker punch logs, overtime calculations, and enterprise payroll CSV stream generator
-          </p>
+      <header className="export-page__header">
+        <h1 className="page-title">Attendance Reports</h1>
+        <div className="export-page__actions">
+          <button className="btn btn--outline btn--sm" onClick={() => exportMonthlyReport('csv')}><Download size={15} /> Export CSV</button>
+          <button className="btn btn--outline btn--sm" onClick={() => exportMonthlyReport('xlsx')}><FileSpreadsheet size={15} /> Export Excel</button>
+          <button className="btn btn--primary btn--sm" onClick={() => window.print()}><FileText size={15} /> Export PDF</button>
         </div>
+      </header>
 
-        <button
-          className="btn btn--primary"
-          onClick={handleDownloadExport}
-          title="Download Payroll Export Stream"
-        >
-          <Download size={16} /> Download Export (CSV)
-        </button>
-      </div>
+      <section className="export-filter-card" aria-labelledby="report-filters-title">
+        <div className="section-heading">
+          <h2 id="report-filters-title">Report Filters</h2>
+        </div>
+        <div className="monthly-report-filter-grid">
+          <label>Month<select className="form-input" value={reportMonth} onChange={(event) => { setReportMonth(event.target.value); setPage(1); }}>{Array.from({ length: 12 }, (_, index) => <option key={index + 1} value={String(index + 1).padStart(2, '0')}>{new Date(2000, index, 1).toLocaleString('default', { month: 'long' })}</option>)}</select></label>
+          <label>Year<input className="form-input" type="number" min="2000" max="2100" value={reportYear} onChange={(event) => { setReportYear(event.target.value); setPage(1); }} /></label>
+          <label>Department<select className="form-input" value={reportDepartment} onChange={(event) => { setReportDepartment(event.target.value); setPage(1); }}><option value="">All Departments</option>{departments.map((item) => <option key={item.id} value={item.department_code}>{item.name}</option>)}</select></label>
+          <label>Employee<select className="form-input" value={reportEmployee} onChange={(event) => { setReportEmployee(event.target.value); setPage(1); }}><option value="">All Employees</option>{employees.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.employee_code}</option>)}</select></label>
+          <label>Shift<select className="form-input" value={reportShift} onChange={(event) => { setReportShift(event.target.value); setPage(1); }}><option value="">All Shifts</option>{shifts.map((item) => <option key={item.id} value={item.shift_code}>{item.name}</option>)}</select></label>
+          <label>Report Category<select className="form-input" value={reportCategory} onChange={(event) => { setReportCategory(event.target.value); setPage(1); }}>{REPORT_CATEGORIES.map((category) => <option key={category.value} value={category.value}>{category.label}</option>)}</select></label>
+        </div>
+        <div className="filter-actions">
+          <button className="btn btn--secondary btn--sm" onClick={resetFilters}><RotateCcw size={14} /> Reset Filters</button>
+          <button className="btn btn--primary btn--sm" onClick={() => setPage(1)}><Search size={14} /> Generate Report</button>
+        </div>
+      </section>
 
-      {/* Filter Toolbar */}
-      <div className="export-filter-card">
-        <div className="export-filters-grid">
-          <div>
-            <label className="form-label">Search Worker / Code</label>
-            <div className="input-with-icon">
-              <Search size={14} className="input-icon" />
-              <input
-                type="text"
-                className="form-input has-icon"
-                placeholder="EMP-0101, worker name..."
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setPage(1);
-                }}
-              />
-            </div>
-          </div>
+      <section className="monthly-report-section" aria-labelledby="monthly-overview-title">
+        <div className="section-heading"><h2 id="monthly-overview-title">Monthly Overview</h2></div>
+        <div className="monthly-report-kpis">
+          <div><span>Total Employees</span><strong>{monthlyReport.totals.totalEmployees}</strong></div>
+          <div><span>Present Days</span><strong>{monthlyReport.totals.totalPresentDays}</strong></div>
+          <div><span>Absent Days</span><strong>{monthlyReport.totals.totalAbsentDays}</strong></div>
+          <div><span>Leave Days</span><strong>{monthlyReport.totals.totalLeaveDays}</strong></div>
+          <div><span>Overtime Hours</span><strong>{monthlyReport.totals.totalOvertimeHours}</strong></div>
+          <div><span>Attendance Percentage</span><strong>{monthlyReport.totals.attendancePercentage}%</strong></div>
+        </div>
+      </section>
 
-          <div>
-            <label className="form-label">Department Code</label>
-            <select
-              className="form-input form-select"
-              value={selectedDept}
-              onChange={(e) => {
-                setSelectedDept(e.target.value);
-                setPage(1);
-              }}
-            >
-              <option value="">All Departments</option>
-              {departments.map((d) => (
-                <option key={d.id} value={d.department_code}>
-                  {d.department_code} — {d.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="form-label">Attendance Status</label>
-            <select
-              className="form-input form-select"
-              value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value);
-                setPage(1);
-              }}
-            >
-              <option value="">All Statuses</option>
-              <option value="Present">Present Only</option>
-              <option value="Overtime">Active Overtime Only</option>
-              <option value="Late Grace">Late Grace Period</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="form-label">From Date</label>
-            <input
-              type="date"
-              className="form-input font-mono"
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-            />
-          </div>
-
-          <div>
-            <label className="form-label">To Date</label>
-            <input
-              type="date"
-              className="form-input font-mono"
-              value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
-            />
+      <Card padding="none" className="report-table-card">
+        <div className="report-table-header">
+          <div className="section-heading"><h2>{REPORT_TITLES[reportCategory]}</h2></div>
+          <div className="report-search">
+            <Search size={15} />
+            <input className="form-input" value={tableSearch} onChange={(event) => { setTableSearch(event.target.value); setPage(1); }} placeholder="Search report" aria-label="Search report" />
           </div>
         </div>
-      </div>
-
-      {/* Attendance Records Data Table */}
-      <Card padding="none">
-        <div className="table-responsive">
-          <table className="dt">
-            <thead className="dt__head">
-              <tr>
-                <th className="dt__th">Date</th>
-                <th className="dt__th">Employee Code</th>
-                <th className="dt__th">Worker Name</th>
-                <th className="dt__th">Department</th>
-                <th className="dt__th">Shift</th>
-                <th className="dt__th">In / Out</th>
-                <th className="dt__th">Reg / OT Hrs</th>
-                <th className="dt__th">Punch Source</th>
-                <th className="dt__th" style={{ textAlign: 'right' }}>Status</th>
-              </tr>
-            </thead>
+        <div className="monthly-report-table-wrap">
+          <table className="monthly-report-table">
+            <thead><tr>{columns.map((column) => <th key={column}>{column}</th>)}</tr></thead>
             <tbody>
-              {paginatedLogs.length === 0 ? (
-                <tr>
-                  <td colSpan={9} className="dt__empty">
-                    No attendance punch records found for the selected filters.
-                  </td>
-                </tr>
-              ) : (
-                paginatedLogs.map((log) => (
-                  <tr key={log.id} className="dt__row">
-                    <td className="dt__td font-mono" style={{ fontSize: '12px' }}>
-                      {log.date}
-                    </td>
-                    <td className="dt__td">
-                      <code className="emp-code-pill font-mono font-bold text-indigo">
-                        {log.employee_code}
-                      </code>
-                    </td>
-                    <td className="dt__td">
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <Avatar name={log.name} size="sm" />
-                        <span style={{ fontWeight: 600 }}>{log.name}</span>
-                      </div>
-                    </td>
-                    <td className="dt__td">
-                      {log.department_code}
-                    </td>
-                    <td className="dt__td font-mono" style={{ fontSize: '12px' }}>
-                      {log.shift}
-                    </td>
-                    <td className="dt__td font-mono" style={{ fontSize: '12px' }}>
-                      {log.clockIn} → {log.clockOut}
-                    </td>
-                    <td className="dt__td font-mono">
-                      <span>{log.regHours}h</span>
-                      {log.otHours > 0 && (
-                        <span className="text-amber" style={{ marginLeft: '6px', fontWeight: 'bold' }}>
-                          +{log.otHours}h OT
-                        </span>
-                      )}
-                    </td>
-                    <td className="dt__td">
-                      <span className="punch-source-text">{log.source}</span>
-                    </td>
-                    <td className="dt__td" style={{ textAlign: 'right' }}>
-                      <Badge
-                        variant={
-                          log.status === 'Overtime'
-                            ? 'warning'
-                            : log.status.includes('Late')
-                            ? 'danger'
-                            : 'success'
-                        }
-                      >
-                        {log.status}
-                      </Badge>
-                    </td>
-                  </tr>
-                ))
-              )}
+              {paginatedRows.length ? paginatedRows.map((row, index) => <tr key={`${reportCategory}-${index}`}>{columns.map((column) => <td key={column}>{row[column] ?? '—'}</td>)}</tr>) : <tr><td colSpan={Math.max(columns.length, 1)} className="table-empty">No records found for the selected filters.</td></tr>}
             </tbody>
           </table>
         </div>
-
-        <TablePagination
-          page={page}
-          totalPages={totalPages}
-          total={total}
-          limit={limit}
-          onPageChange={setPage}
-          onLimitChange={(newLimit) => {
-            setLimit(newLimit);
-            setPage(1);
-          }}
-        />
+        <TablePagination page={page} totalPages={totalPages} total={visibleRows.length} limit={limit} onPageChange={setPage} onLimitChange={(newLimit) => { setLimit(newLimit); setPage(1); }} />
       </Card>
     </div>
   );

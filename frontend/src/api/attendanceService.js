@@ -1,4 +1,5 @@
 import api from './axiosInstance';
+import { downloadFile } from '@utils/downloadFile';
 
 const attendanceService = {
   /**
@@ -7,6 +8,37 @@ const attendanceService = {
    */
   getRecentAttendance: async () => {
     const response = await api.get('/attendance/recent');
+    return response.data?.data ?? response.data;
+  },
+
+  getLiveStatus: async () => {
+    const response = await api.get('/attendance/live-status');
+    return response.data?.data ?? response.data;
+  },
+
+  getRecords: async (params = {}) => {
+    const response = await api.get('/attendance/records', { params });
+    return {
+      data: response.data?.data ?? [],
+      pagination: response.data?.pagination ?? {
+        totalRecords: 0,
+        currentPage: 1,
+        totalPages: 1,
+      },
+    };
+  },
+
+  exportRecordsCSV: async (params = {}) => {
+    const response = await api.get('/attendance/records', {
+      params: { ...params, format: 'csv' },
+      responseType: 'blob',
+      headers: { Accept: 'text/csv' },
+    });
+    downloadFile(response.data, 'attendance-records.csv', 'text/csv');
+  },
+
+  createLeave: async (payload) => {
+    const response = await api.post('/attendance/leaves', payload);
     return response.data?.data ?? response.data;
   },
 

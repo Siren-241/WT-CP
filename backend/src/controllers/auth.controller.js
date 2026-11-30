@@ -2,7 +2,7 @@ import { asyncHandler } from "../utils/asyncHandler.js";
 import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
 import { EmployeeModel } from "../models/employee.model.js";
-import { COOKIE_OPTIONS } from "../constant.js";
+import { COOKIE_OPTIONS, USER_ROLES } from "../constant.js";
 import { query } from "../db/index.js";
 
 /**
@@ -23,7 +23,7 @@ const generateAccessAndRefreshTokens = async (employee) => {
 /**
  * @route   POST /api/v1/auth/register
  * @desc    Register a new employee
- * @access  Public / Admin
+ * @access  Private (SUPER_ADMIN, HR_MANAGER)
  */
 export const registerUser = asyncHandler(async (req, res) => {
   const {
@@ -50,8 +50,15 @@ export const registerUser = asyncHandler(async (req, res) => {
   if (!lastName || !lastName.trim()) {
     throw new ApiError(400, "lastName is required");
   }
-  if (!password || password.length < 6) {
-    throw new ApiError(400, "password is required and must be at least 6 characters long");
+  if (!password || password.length < 12) {
+    throw new ApiError(400, "password is required and must be at least 12 characters long");
+  }
+  const normalizedRole = String(role).toUpperCase();
+  if (!Object.values(USER_ROLES).includes(normalizedRole)) {
+    throw new ApiError(400, "role is not valid");
+  }
+  if (normalizedRole === USER_ROLES.SUPER_ADMIN && req.employee.role !== USER_ROLES.SUPER_ADMIN) {
+    throw new ApiError(403, "Only a SUPER_ADMIN can create another SUPER_ADMIN");
   }
 
   const existingEmployee = await EmployeeModel.findByEmployeeCode(employeeCode.trim());
@@ -107,7 +114,7 @@ export const registerUser = asyncHandler(async (req, res) => {
     lastName: lastName.trim(),
     email: email?.trim() || null,
     phone: phone?.trim() || null,
-    role,
+    role: normalizedRole,
     departmentCode: finalDepartmentCode,
     shiftId: finalShiftId,
     baseSalary,

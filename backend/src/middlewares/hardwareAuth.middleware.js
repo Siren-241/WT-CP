@@ -6,6 +6,10 @@ import { HARDWARE_CONFIG } from "../constant.js";
  * Validates the X-Hardware-Token header against the configured secret.
  */
 export const verifyHardwareToken = (req, _, next) => {
+  if (!HARDWARE_CONFIG.SECRET_TOKEN) {
+    throw new ApiError(503, "Hardware authentication is not configured");
+  }
+
   const token = req.header("X-Hardware-Token");
 
   if (!token) {

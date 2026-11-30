@@ -107,8 +107,8 @@ export default function ExportPage() {
       'Overtime Hours',
       'Total Hours',
       'Salary Type',
-      'Rate ($)',
-      'Estimated Gross Pay ($)',
+      'Rate (INR)',
+      'Estimated Gross Pay (INR)',
       'Punch Terminal Source',
       'Status',
     ];
@@ -116,7 +116,7 @@ export default function ExportPage() {
     const rows = filteredLogs.map((l) => {
       const totalHours = l.regHours + l.otHours;
       const estPay =
-        l.salary_type === 'Hourly'
+        String(l.salary_type).toUpperCase() === 'HOURLY'
           ? (l.regHours * l.rate + l.otHours * l.rate * 1.5).toFixed(2)
           : ((l.rate / 160) * l.regHours + l.otHours * (l.rate / 160) * 1.5).toFixed(2);
 

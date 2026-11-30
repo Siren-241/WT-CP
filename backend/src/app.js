@@ -44,6 +44,7 @@ import employeeRouter from "./routes/employee.routes.js";
 import hardwareRouter from "./routes/hardware.routes.js";
 import attendanceRouter from "./routes/attendance.routes.js";
 import exportRouter from "./routes/export.routes.js";
+import calendarRouter from "./routes/calendar.routes.js";
 
 // Routes Declaration
 app.use("/api/v1/auth", authRouter);
@@ -54,6 +55,7 @@ app.use("/api/v1/employees", employeeRouter);
 app.use("/api/v1/hardware", hardwareRouter);
 app.use("/api/v1/attendance", attendanceRouter);
 app.use("/api/v1/export", exportRouter);
+app.use("/api/v1/calendar", calendarRouter);
 
 // 404 Route Handler
 app.use((req, res, next) => {

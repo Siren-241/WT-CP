@@ -27,10 +27,16 @@ const STORAGE_KEY = 'factory_attendance_settings';
 function normalizeEmployee(emp) {
   const normDept = normalizeDepartmentCode(emp.department_code || emp.departmentCode || emp.department);
   const rawShift = emp.shift_id ?? emp.shiftId ?? emp.shift ?? null;
+  const firstName = emp.firstName ?? emp.first_name ?? '';
+  const lastName = emp.lastName ?? emp.last_name ?? '';
+  const fullName = [firstName, lastName].filter(Boolean).join(' ').trim();
   return {
     ...emp,
     id: emp.id || emp.employee_code || emp.employeeCode,
     employee_code: emp.employee_code || emp.employeeCode || emp.id,
+    name: String(emp.name || fullName || emp.employee_code || emp.employeeCode || '').trim(),
+    firstName,
+    lastName,
     department_code: /^[A-Z]{2}\d{3}$/.test(String(emp.department_code || ''))
       ? String(emp.department_code).toUpperCase()
       : `${getDepartmentPrefix(normDept)}001`,
@@ -44,7 +50,7 @@ function normalizeEmployee(emp) {
 }
 
 export function AttendanceSystemProvider({ children }) {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, role } = useAuth();
   const [isBackendLoaded, setIsBackendLoaded] = useState(false);
 
   // Clear any legacy mock employees from previous sessions in localStorage
@@ -88,7 +94,7 @@ export function AttendanceSystemProvider({ children }) {
         departmentService.getDepartments(),
         shiftService.getShifts(),
         employeeService.getEmployees({ limit: 100 }),
-        settingsService.getSettings(),
+        role === 'SUPER_ADMIN' ? settingsService.getSettings() : Promise.resolve(null),
         attendanceService.getRecentAttendance(),
       ]);
 
@@ -129,9 +135,15 @@ export function AttendanceSystemProvider({ children }) {
             id: e.employeeCode || e.employee_code || e.id,
             employee_code: e.employeeCode || e.employee_code || e.id,
             employeeCode: e.employeeCode || e.employee_code || e.id,
-            name: e.name || [e.firstName, e.lastName].filter(Boolean).join(' ') || e.employee_code,
-            firstName: e.firstName || e.name?.split(' ')[0] || '',
-            lastName: e.lastName || e.name?.split(' ').slice(1).join(' ') || '',
+            name: String(
+              [e.firstName || e.first_name, e.lastName || e.last_name].filter(Boolean).join(' ')
+                || e.name
+                || e.employee_code
+                || e.employeeCode
+                || ''
+            ).trim(),
+            firstName: e.firstName || e.first_name || e.name?.trim().split(/\s+/)[0] || '',
+            lastName: e.lastName || e.last_name || e.name?.trim().split(/\s+/).slice(1).join(' ') || '',
             email: e.email || '',
             phone: e.phone || '',
             role: e.role || 'EMPLOYEE',
@@ -167,7 +179,7 @@ export function AttendanceSystemProvider({ children }) {
     } catch (err) {
       console.warn('Backend sync warning:', err);
     }
-  }, []);
+  }, [role]);
 
   useEffect(() => {
     if (isAuthenticated || getStoredToken()) {
@@ -226,6 +238,9 @@ export function AttendanceSystemProvider({ children }) {
   };
 
   const toggleDeptMobileAccess = async (departmentCode) => {
+    if (role !== 'SUPER_ADMIN') {
+      throw new Error('Only a Super Admin can change department mobile attendance settings.');
+    }
     const current = departments.find((d) => d.department_code === departmentCode);
     const newAllowed = !current?.allow_mobile_punch;
 
@@ -368,9 +383,6 @@ export function AttendanceSystemProvider({ children }) {
   };
 
   const addEmployee = async (newEmp) => {
-    const normalized = normalizeEmployee(newEmp);
-    setEmployees((prev) => [normalized, ...prev]);
-
     try {
       // Find matching shift in DB
       let targetShiftId = newEmp.shiftId || newEmp.shift_id;
@@ -400,22 +412,29 @@ export function AttendanceSystemProvider({ children }) {
         firstName: newEmp.firstName || firstName || 'Staff',
         lastName: newEmp.lastName || rest.join(' ') || 'Member',
         email: newEmp.email || `${(newEmp.employee_code || 'emp').toLowerCase()}@factory.internal`,
-        phone: newEmp.phone || '+1 555-0100',
+        phone: newEmp.phone || null,
         role: newEmp.role || 'EMPLOYEE',
         departmentCode: targetDeptCode,
         shiftId: targetShiftId,
-        baseSalary: Number(newEmp.base_salary ?? newEmp.baseSalary ?? 25),
+        baseSalary: Number(newEmp.base_salary ?? newEmp.baseSalary),
         salaryType: (newEmp.salary_type || newEmp.salaryType || 'Hourly').toUpperCase(),
-        password: newEmp.password || 'SecurePassword123!',
+        password: newEmp.password,
       };
 
-      await employeeService.createEmployee(payload);
-
-      // Re-fetch from backend to lock in real database row
-      const fresh = await employeeService.getEmployees({ limit: 100 });
-      if (fresh?.data && Array.isArray(fresh.data)) {
-        setEmployees(fresh.data.map(normalizeEmployee));
-      }
+      const created = await employeeService.createEmployee(payload);
+      setEmployees((prev) => [
+        normalizeEmployee({
+          ...payload,
+          ...created,
+          employee_code: created.employeeCode || payload.employeeCode,
+          employeeCode: created.employeeCode || payload.employeeCode,
+          department_code: created.departmentCode || payload.departmentCode,
+          shift_id: created.shiftId || payload.shiftId,
+          isActive: created.isActive ?? true,
+        }),
+        ...prev,
+      ]);
+      return created;
     } catch (err) {
       console.error('Backend addEmployee note:', err);
       throw err;
@@ -423,18 +442,13 @@ export function AttendanceSystemProvider({ children }) {
   };
 
   const updateEmployee = async (id, updated) => {
-    setEmployees((prev) =>
-      prev.map((e) =>
-        e.id === id || e.employee_code === id ? normalizeEmployee({ ...e, ...updated }) : e
-      )
-    );
-
     try {
       await employeeService.updateEmployee(id, {
         firstName: updated.firstName,
         lastName: updated.lastName,
         email: updated.email,
         phone: updated.phone,
+        role: updated.role,
         departmentCode: updated.department_code || updated.departmentCode,
         shiftId: updated.shift_id || updated.shiftId,
         baseSalary: updated.base_salary,
@@ -442,8 +456,17 @@ export function AttendanceSystemProvider({ children }) {
         isActive: updated.status ? updated.status === 'ACTIVE' : updated.isActive,
       });
     } catch (err) {
-      console.warn('Backend updateEmployee note:', err);
+      console.error('Backend updateEmployee failed:', err);
+      throw err;
     }
+
+    setEmployees((prev) =>
+      prev.map((employee) =>
+        employee.id === id || employee.employee_code === id
+          ? normalizeEmployee({ ...employee, ...updated })
+          : employee
+      )
+    );
   };
 
   const deleteEmployee = async (id) => {
@@ -476,7 +499,7 @@ export function AttendanceSystemProvider({ children }) {
       await departmentService.createDepartment({
         departmentCode: newDept.department_code,
         name: newDept.name,
-        isMobileEnabled: newDept.allow_mobile_punch,
+        ...(role === 'SUPER_ADMIN' ? { isMobileEnabled: newDept.allow_mobile_punch } : {}),
       });
     } catch (err) {
       console.warn('Backend createDepartment note:', err);

@@ -23,7 +23,6 @@ import {
   ShieldAlert,
   FileSpreadsheet,
   Building2,
-  SlidersHorizontal,
   ExternalLink,
   UserPlus,
   Search,
@@ -34,46 +33,35 @@ import {
 } from 'lucide-react';
 import './DashboardPage.css';
 
+function getLocalDateTimeValue(value) {
+  const now = value ? new Date(value) : new Date();
+  if (Number.isNaN(now.getTime())) return getLocalDateTimeValue();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
+function getLocalDateValue() {
+  return getLocalDateTimeValue().slice(0, 10);
+}
+
+const PRESENT_ATTENDANCE_STATUSES = new Set([
+  'PRESENT',
+  'HALF_DAY',
+  'IN_PROGRESS',
+  'REQUIRES_HR_REVIEW',
+]);
+
 const HR_NAV = [
   { label: 'Dashboard',   icon: <LayoutDashboard size={18} />,   to: ROUTES.DASHBOARD },
   { label: 'Employees',   icon: <Users size={18} />,             to: ROUTES.HR.EMPLOYEES },
-  { label: 'Departments', icon: <Building2 size={18} />,         to: ROUTES.HR.DEPARTMENTS },
-  { label: 'Shifts',      icon: <Clock size={18} />,             to: ROUTES.HR.SHIFTS },
-  { label: 'Reports & Export', icon: <FileSpreadsheet size={18} />, to: ROUTES.HR.EXPORT },
-  {
-    label: 'System & Killswitch',
-    icon: <SlidersHorizontal size={18} />,
-    to: ROUTES.ADMIN.SYSTEM_SETTINGS,
-    children: [
-      {
-        label: 'System Settings & Mobile Killswitch',
-        to: ROUTES.ADMIN.SYSTEM_SETTINGS,
-      },
-      {
-        label: 'Security & Role Management',
-        to: ROUTES.ADMIN.USER_MANAGEMENT,
-        adminOnly: true,
-      },
-      {
-        label: 'Factory Audit & Security Logs',
-        to: ROUTES.ADMIN.AUDIT_LOGS,
-        adminOnly: true,
-      },
-    ],
-  },
+  { label: 'Departments', icon: <Building2 size={18} />,       to: ROUTES.HR.DEPARTMENTS },
+  { label: 'Shifts',      icon: <Clock size={18} />,            to: ROUTES.HR.SHIFTS },
+  { label: 'Attendance & Leave', icon: <FileSpreadsheet size={18} />, to: ROUTES.HR.EXPORT },
 ];
 
 export default function DashboardPage() {
   const navigate = useNavigate();
   const { role } = useAuth();
   const { notify } = useNotification();
-  const isSuperAdmin = role === ROLES.SUPER_ADMIN;
-  const filteredNav = HR_NAV
-    .filter((item) => !item.adminOnly || isSuperAdmin)
-    .map(item => ({
-      ...item,
-      children: item.children ? item.children.filter(c => !c.adminOnly || isSuperAdmin) : undefined,
-    }));
 
   const {
     mobileKillswitchActive,
@@ -97,8 +85,9 @@ export default function DashboardPage() {
     shift_id: shifts[0]?.id || shifts[0]?.shift_code || '1b5ed5c4-ed51-4dcf-9107-96ae577c61d3',
     role: 'EMPLOYEE',
     salary_type: 'Hourly',
-    base_salary: '28.50',
+    base_salary: '',
     phone: '+1 555-0199',
+    password: '',
     status: 'ACTIVE',
   });
 
@@ -108,8 +97,9 @@ export default function DashboardPage() {
   const [selectedSessionId, setSelectedSessionId] = useState(null);
   const [attForm, setAttForm] = useState({
     employee_code: '',
-    status: 'ON_TIME',
-    check_in_time: new Date().toISOString().slice(0, 16),
+    status: 'IN_PROGRESS',
+    check_in_time: getLocalDateTimeValue(),
+    date: getLocalDateValue(),
     check_out_time: '',
   });
   const [isSubmittingAtt, setIsSubmittingAtt] = useState(false);
@@ -120,9 +110,19 @@ export default function DashboardPage() {
 
   // ── Metrics Calculations (Live from Database) ──
   const totalEmployees = employees.length;
-  const presentCount = Math.min(recentCheckins.length, totalEmployees);
-  const lateCount = recentCheckins.filter(
-    (c) => c.status === 'LATE' || String(c.status || '').toLowerCase().includes('late')
+  const today = getLocalDateValue();
+  const todayCheckins = recentCheckins.filter(
+    (checkin) => checkin.checkInTime && getLocalDateValue(checkin.checkInTime) === today
+  );
+  const presentEmployeeCodes = new Set(
+    todayCheckins
+      .filter((checkin) => PRESENT_ATTENDANCE_STATUSES.has(checkin.status))
+      .map((checkin) => checkin.employee_code || checkin.employeeCode)
+      .filter(Boolean)
+  );
+  const presentCount = Math.min(presentEmployeeCodes.size, totalEmployees);
+  const lateCount = todayCheckins.filter(
+    (checkin) => checkin.status === 'LATE' || String(checkin.status || '').toLowerCase().includes('late')
   ).length;
   const absentOnly = Math.max(0, totalEmployees - presentCount);
   const lateAbsentCount = lateCount + absentOnly;
@@ -138,11 +138,8 @@ export default function DashboardPage() {
       );
       const total = deptEmployees.length;
 
-      const checkedInEmpCodes = new Set(
-        recentCheckins.map((c) => c.employee_code || c.employeeCode)
-      );
       const present = deptEmployees.filter((e) =>
-        checkedInEmpCodes.has(e.employee_code || e.employeeCode || e.id)
+        presentEmployeeCodes.has(e.employee_code || e.employeeCode || e.id)
       ).length;
 
       const rate = total > 0 ? Math.round((present / total) * 100) : 0;
@@ -154,7 +151,7 @@ export default function DashboardPage() {
         rate,
       };
     });
-  }, [departments, employees, recentCheckins]);
+  }, [departments, employees, presentEmployeeCodes]);
 
   // ── Filtered Live Punch Stream ──
   const filteredPunches = useMemo(() => {
@@ -168,7 +165,7 @@ export default function DashboardPage() {
       if (!matchesSearch) return false;
 
       if (punchFilter === 'ALL') return true;
-      if (punchFilter === 'ON_TIME') return chk.status === 'ON_TIME' || chk.status === 'Present';
+      if (punchFilter === 'ON_TIME') return ['PRESENT', 'ON_TIME', 'Present'].includes(chk.status);
       if (punchFilter === 'LATE') return chk.status === 'LATE' || chk.status.includes('Late');
       if (punchFilter === 'OVERTIME') return chk.isOvertime || chk.status === 'OVERTIME';
 
@@ -182,6 +179,7 @@ export default function DashboardPage() {
     const errs = {};
     if (!newEmployee.name.trim()) errs.name = 'Full Worker Name is required';
     if (!newEmployee.employee_code.trim()) errs.employee_code = 'Employee Code is required';
+    if (newEmployee.password.length < 12) errs.password = 'Password must be at least 12 characters';
     if (!newEmployee.base_salary || isNaN(Number(newEmployee.base_salary)) || Number(newEmployee.base_salary) <= 0) {
       errs.base_salary = 'Please enter a valid base compensation rate';
     }
@@ -197,7 +195,7 @@ export default function DashboardPage() {
     try {
       await addEmployee({
         ...newEmployee,
-        base_salary: parseFloat(newEmployee.base_salary) || 28.50,
+        base_salary: parseFloat(newEmployee.base_salary),
         email: `${newEmployee.name.toLowerCase().replace(/\s+/g, '.')}@factory.internal`,
       });
 
@@ -210,8 +208,9 @@ export default function DashboardPage() {
         shift_id: shifts[0]?.id || '1b5ed5c4-ed51-4dcf-9107-96ae577c61d3',
         role: 'EMPLOYEE',
         salary_type: 'Hourly',
-        base_salary: '28.50',
+        base_salary: '',
         phone: '+1 555-0199',
+        password: '',
         status: 'ACTIVE',
       });
     } catch (err) {
@@ -225,8 +224,9 @@ export default function DashboardPage() {
     setSelectedSessionId(null);
     setAttForm({
       employee_code: employees[0]?.employee_code || '',
-      status: 'ON_TIME',
-      check_in_time: new Date().toISOString().slice(0, 16),
+      status: 'IN_PROGRESS',
+      check_in_time: getLocalDateTimeValue(),
+      date: getLocalDateValue(),
       check_out_time: '',
     });
     setIsAttModalOpen(true);
@@ -237,9 +237,12 @@ export default function DashboardPage() {
     setSelectedSessionId(chk.id);
     setAttForm({
       employee_code: chk.employee_code,
-      status: chk.status || 'ON_TIME',
-      check_in_time: new Date().toISOString().slice(0, 16),
-      check_out_time: '',
+      status: ['PRESENT', 'HALF_DAY', 'ABSENT', 'ON_LEAVE', 'IN_PROGRESS', 'REQUIRES_HR_REVIEW'].includes(chk.status)
+        ? chk.status
+        : 'PRESENT',
+      check_in_time: getLocalDateTimeValue(chk.checkInTime),
+      date: getLocalDateValue(),
+      check_out_time: chk.checkOutTime ? getLocalDateTimeValue(chk.checkOutTime) : '',
     });
     setIsAttModalOpen(true);
   };
@@ -255,16 +258,17 @@ export default function DashboardPage() {
       if (attModalMode === 'create') {
         await recordManualAttendance({
           employeeCode: attForm.employee_code,
+          date: attForm.date,
           status: attForm.status,
-          checkInTime: attForm.check_in_time,
-          checkOutTime: attForm.check_out_time || null,
+          checkInTime: new Date(attForm.check_in_time).toISOString(),
+          checkOutTime: attForm.check_out_time ? new Date(attForm.check_out_time).toISOString() : null,
         });
         notify.success(`Attendance recorded successfully for ${attForm.employee_code}!`);
       } else {
         await updateAttendanceRecord(selectedSessionId, {
           status: attForm.status,
-          checkInTime: attForm.check_in_time,
-          checkOutTime: attForm.check_out_time || null,
+          checkInTime: new Date(attForm.check_in_time).toISOString(),
+          checkOutTime: attForm.check_out_time ? new Date(attForm.check_out_time).toISOString() : null,
         });
         notify.success('Attendance session updated successfully!');
       }
@@ -277,10 +281,10 @@ export default function DashboardPage() {
   };
 
   return (
-    <AppShell navItems={filteredNav} sidebarTitle="Factory Attendance">
+    <AppShell navItems={HR_NAV} sidebarTitle="Factory Attendance">
       <div className="dashboard animate-fade-in">
         {/* Emergency Killswitch Notice Banner if active */}
-        {mobileKillswitchActive && (
+        {role === ROLES.SUPER_ADMIN && mobileKillswitchActive && (
           <div className="emergency-banner animate-fade-in">
             <div className="emergency-banner__content">
               <ShieldAlert className="emergency-banner__icon" size={20} />
@@ -733,12 +737,19 @@ export default function DashboardPage() {
             </div>
 
             <div className="quick-add-form__row">
-              <FormInput
+              <FormSelect
                 id="modal-emp-role"
-                label="Plant Role"
-                placeholder="e.g. CNC Machinist"
+                label="Account Role"
                 value={newEmployee.role}
                 onChange={(e) => setNewEmployee({ ...newEmployee, role: e.target.value })}
+                options={[
+                  { value: 'EMPLOYEE', label: 'Employee' },
+                  { value: 'SUPERVISOR', label: 'Supervisor' },
+                  { value: ROLES.HR_MANAGER, label: 'HR Manager' },
+                  ...(role === ROLES.SUPER_ADMIN
+                    ? [{ value: ROLES.SUPER_ADMIN, label: 'Super Admin' }]
+                    : []),
+                ]}
               />
               <FormSelect
                 id="modal-emp-salary-type"
@@ -746,7 +757,7 @@ export default function DashboardPage() {
                 value={newEmployee.salary_type}
                 onChange={(e) => setNewEmployee({ ...newEmployee, salary_type: e.target.value })}
                 options={[
-                  { value: 'Hourly', label: 'Hourly Wage ($/hr)' },
+                  { value: 'Hourly', label: 'Hourly Wage (₹/hr)' },
                   { value: 'Monthly', label: 'Monthly Fixed Salary' },
                 ]}
               />
@@ -755,8 +766,8 @@ export default function DashboardPage() {
             <div className="quick-add-form__row">
               <FormInput
                 id="modal-emp-salary"
-                label="Base Compensation Rate"
-                placeholder="e.g. 28.50"
+                label={`Base Salary (₹/${newEmployee.salary_type === 'Hourly' ? 'hour' : 'month'})`}
+                placeholder="Enter amount in rupees"
                 type="number"
                 step="0.5"
                 value={newEmployee.base_salary}
@@ -776,6 +787,20 @@ export default function DashboardPage() {
                 onChange={(e) => setNewEmployee({ ...newEmployee, phone: e.target.value })}
               />
             </div>
+            <FormInput
+              id="modal-emp-password"
+              label="Initial Password"
+              type="password"
+              autoComplete="new-password"
+              value={newEmployee.password}
+              error={formErrors.password}
+              onChange={(e) => {
+                setNewEmployee({ ...newEmployee, password: e.target.value });
+                if (formErrors.password) setFormErrors((p) => ({ ...p, password: null }));
+              }}
+              helper="Use at least 12 characters."
+              required
+            />
           </form>
         </Modal>
 
@@ -838,15 +863,41 @@ export default function DashboardPage() {
                   onChange={(e) => setAttForm({ ...attForm, status: e.target.value })}
                   required
                 >
-                  <option value="ON_TIME">Present / On Time</option>
-                  <option value="LATE">Late Arrival</option>
+                  <option value="PRESENT">Present</option>
                   <option value="HALF_DAY">Half Day</option>
-                  <option value="OVERTIME">Overtime</option>
-                  <option value="ABSENT">Mark Absent</option>
+                  <option value="ABSENT">Absent</option>
+                  <option value="ON_LEAVE">On Leave</option>
+                  <option value="IN_PROGRESS">In Progress</option>
+                  <option value="REQUIRES_HR_REVIEW">Requires HR Review</option>
                 </select>
               </div>
             </div>
 
+            <div className="quick-add-form__row">
+              {attModalMode === 'create' && (
+                <div style={{ flex: 1 }}>
+                  <label className="form-label" style={{ display: 'block', marginBottom: '6px', fontSize: '13px', fontWeight: 600 }}>
+                    Attendance Date <span className="text-rose">*</span>
+                  </label>
+                  <input
+                    type="date"
+                    className="form-input"
+                    value={attForm.date}
+                    onChange={(e) => setAttForm((current) => ({
+                      ...current,
+                      date: e.target.value,
+                      check_in_time: e.target.value
+                        ? `${e.target.value}${current.check_in_time.slice(10)}`
+                        : current.check_in_time,
+                      check_out_time: e.target.value && current.check_out_time
+                        ? `${e.target.value}${current.check_out_time.slice(10)}`
+                        : current.check_out_time,
+                    }))}
+                    required
+                  />
+                </div>
+              )}
+            </div>
             <div className="quick-add-form__row">
               <div style={{ flex: 1 }}>
                 <label className="form-label" style={{ display: 'block', marginBottom: '6px', fontSize: '13px', fontWeight: 600 }}>

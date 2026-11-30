@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react';
+import { ROLES } from '@config/roles';
+import { useAuth } from '@auth/useAuth';
 import { useAttendanceSystem } from '@context/AttendanceSystemContext';
 import { useNotification } from '@context/NotificationContext';
 import { generateDepartmentCode } from '@config/factoryConfig';
@@ -15,6 +17,8 @@ import {
 import './DepartmentListPage.css';
 
 export default function DepartmentListPage() {
+  const { role } = useAuth();
+  const isSuperAdmin = role === ROLES.SUPER_ADMIN;
   const { notify } = useNotification();
   const {
     departments,
@@ -143,14 +147,14 @@ export default function DepartmentListPage() {
                 <th className="dt__th">Department Name</th>
                 <th className="dt__th">Workforce</th>
                 <th className="dt__th">Mobile Attendance</th>
-                <th className="dt__th">Authorization Toggle</th>
+                {isSuperAdmin && <th className="dt__th">Authorization Toggle</th>}
                 <th className="dt__th" style={{ textAlign: 'right' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {departments.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="dt__empty">
+                  <td colSpan={isSuperAdmin ? 6 : 5} className="dt__empty">
                     No departments found in the registry. Click &quot;+ Add Department&quot; to create one.
                   </td>
                 </tr>
@@ -183,16 +187,18 @@ export default function DepartmentListPage() {
                         </span>
                       )}
                     </td>
-                    <td className="dt__td">
-                      <button
-                        type="button"
-                        className={`btn btn--sm ${dept.allow_mobile_punch ? 'btn--secondary' : 'btn--primary'}`}
-                        onClick={() => handleRequestToggle(dept.department_code, dept.name, dept.allow_mobile_punch)}
-                        title={dept.allow_mobile_punch ? 'Disable Mobile Access for this Department' : 'Enable Mobile Access for this Department'}
-                      >
-                        {dept.allow_mobile_punch ? 'Disable Mobile' : 'Enable Mobile'}
-                      </button>
-                    </td>
+                    {isSuperAdmin && (
+                      <td className="dt__td">
+                        <button
+                          type="button"
+                          className={`btn btn--sm ${dept.allow_mobile_punch ? 'btn--secondary' : 'btn--primary'}`}
+                          onClick={() => handleRequestToggle(dept.department_code, dept.name, dept.allow_mobile_punch)}
+                          title={dept.allow_mobile_punch ? 'Disable Mobile Access for this Department' : 'Enable Mobile Access for this Department'}
+                        >
+                          {dept.allow_mobile_punch ? 'Disable Mobile' : 'Enable Mobile'}
+                        </button>
+                      </td>
+                    )}
                     <td className="dt__td" style={{ textAlign: 'right' }}>
                       <div className="dept-row-actions">
                         <button

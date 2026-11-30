@@ -30,9 +30,28 @@ export function AuthProvider({ children }) {
       }
 
       if (!isTokenExpired(token)) {
-        // Token still valid — restore session directly
-        const user = extractUser(token);
-        dispatch({ type: AUTH_ACTIONS.LOGIN, payload: { user, accessToken: token } });
+        try {
+          const currentUser = await authService.getCurrentUser();
+          const employeeCode = currentUser.employeeCode
+            || currentUser.employee_code
+            || currentUser.id;
+          const user = {
+            id: employeeCode,
+            employeeCode,
+            name: currentUser.name
+              || [currentUser.firstName || currentUser.first_name, currentUser.lastName || currentUser.last_name]
+                .filter(Boolean)
+                .join(' ')
+              || employeeCode,
+            email: currentUser.email,
+            role: currentUser.role,
+            departmentCode: currentUser.departmentCode || currentUser.department_code,
+          };
+          dispatch({ type: AUTH_ACTIONS.LOGIN, payload: { user, accessToken: token } });
+        } catch {
+          clearStoredTokens();
+          dispatch({ type: AUTH_ACTIONS.SET_LOADING, payload: false });
+        }
         return;
       }
 

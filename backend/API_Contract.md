@@ -8,15 +8,12 @@ This document defines the single source of truth for the Application Programming
 
 > [!CAUTION]
 > **Pre-Deployment Security Notice — Unprotected Endpoints & Secrets**
-> - **`POST /api/v1/auth/register` is currently UNPROTECTED (Public)**: This endpoint is temporarily open to allow bootstrapping, seeding, and developer testing without pre-existing tokens. **It MUST be changed before deployment** (removed completely in favor of `POST /api/v1/employees`).
-> - **Hardware Token Secret**: The hardware terminal endpoints (`/api/v1/hardware/*`) use a fallback dev token (`factory_hw_secret_key_2026`). In production, `HARDWARE_SECRET_TOKEN` must be set via environment variables to a secure, rotated secret.
+> - **Registration requires an authenticated HR Manager or Super Admin.** Use the one-time administrator bootstrap command for the first account.
+> - **Hardware Token Secret**: The hardware terminal endpoints (`/api/v1/hardware/*`) require `HARDWARE_SECRET_TOKEN` in the backend environment. There is no fallback token; requests return `503` until it is configured.
 
 > [!NOTE]
-> **Persistent Test Admin Account (DO NOT DELETE)**
-> A dedicated test administrator account is provisioned for testing and evaluation purposes. **Do NOT delete or alter this account:**
-> - **Employee Code**: `EMP-TEST-ADMIN`
-> - **Password**: `SecurePassword123!`
-> - **Role**: `SUPER_ADMIN`
+> **Initial Administrator Setup**
+> Administrator credentials are not stored in this contract. Copy `.env.example` to `.env`, set the `BOOTSTRAP_ADMIN_*` values, then run `npm run db:seed-master`, `npm run db:migrate`, and `npm run db:bootstrap-admin` from the backend directory. The bootstrap command creates one `SUPER_ADMIN` only when no administrator exists.
 
 ---
 
@@ -28,8 +25,8 @@ Authentication is performed using employee credentials. A JSON Web Token (JWT) i
 * **Request Body:**
 ```json
 {
-  "employeeCode": "EMP-TEST-ADMIN",
-  "password": "SecurePassword123!"
+  "employeeCode": "YOUR_BOOTSTRAP_ADMIN_CODE",
+  "password": "YOUR_BOOTSTRAP_ADMIN_PASSWORD"
 }
 ```
 
@@ -51,11 +48,9 @@ Authentication is performed using employee credentials. A JSON Web Token (JWT) i
 }
 ```
 
-### `POST /api/v1/auth/register` (Temporary Dev/Bootstrap Endpoint)
+### `POST /api/v1/auth/register`
 
-> **Security Warning**: Unprotected in development. Must be disabled or restricted to `SUPER_ADMIN` prior to production deployment.
-
-* **Access**: Public (Development only — change before deployment)
+* **Access**: Private (`HR_MANAGER`, `SUPER_ADMIN`); only a `SUPER_ADMIN` can create another `SUPER_ADMIN`
 * **Request Body:**
 ```json
 {
@@ -69,7 +64,7 @@ Authentication is performed using employee credentials. A JSON Web Token (JWT) i
   "shiftId": "a1b2c3d4-e5f6-7a8b-9c0d-e1f2a3b4c5d6",
   "baseSalary": 60000.00,
   "salaryType": "MONTHLY",
-  "password": "SecurePassword123!"
+  "password": "YOUR_UNIQUE_PASSWORD_AT_LEAST_12_CHARACTERS"
 }
 ```
 
@@ -124,7 +119,7 @@ Password updates are processed through this endpoint. Password changes are requi
 ```json
 {
   "currentPassword": "InitialTempPassword!",
-  "newPassword": "NewSecurePassword123!"
+  "newPassword": "YOUR_NEW_UNIQUE_PASSWORD_AT_LEAST_12_CHARACTERS"
 }
 
 ```
@@ -723,7 +718,8 @@ Real-time attendance state across factory floors is retrieved.
 Paginated daily attendance logs are retrieved. Filters for `departmentCode`, date range, and `employeeCode` are available. If the `Accept: text/csv` header or `?format=csv` query parameter is supplied, a structured CSV file is returned for download.
 
 * **Headers:** `Authorization: Bearer <TOKEN>`
-* **Query Parameters:** `startDate=YYYY-MM-DD`, `endDate=YYYY-MM-DD`, `departmentCode=DEPT-ASSM`, `format=json|csv`
+* **Query Parameters:** `startDate=YYYY-MM-DD`, `endDate=YYYY-MM-DD`, `departmentCode=DEPT-ASSM`, `employeeCode=EMP-9402`, `page=1`, `limit=25`, `format=json|csv`
+* **Pagination:** JSON responses are paginated. `limit` must be between 1 and 100. CSV exports all records matching the filters and is not paginated. CSV can be requested with `format=csv` or `Accept: text/csv`.
 * **Response (200 OK - JSON Format):**
 
 ```json
@@ -825,6 +821,8 @@ Approved employee leave records are registered to prevent automated absence mark
 }
 
 ```
+
+Leave dates are inclusive. The start date must be on or before the end date, the employee must be active, and date ranges may not overlap an existing leave for that employee.
 
 ---
 

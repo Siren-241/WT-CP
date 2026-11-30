@@ -1,4 +1,6 @@
 import { useState, useMemo } from 'react';
+import { ROLES } from '@config/roles';
+import { useAuth } from '@auth/useAuth';
 import { useAttendanceSystem } from '@context/AttendanceSystemContext';
 import { useNotification } from '@context/NotificationContext';
 import {
@@ -19,16 +21,27 @@ import {
   Trash2,
   Building2,
   Filter,
-  DollarSign,
   Phone,
   Mail,
   Lock,
   Eye,
   EyeOff,
 } from 'lucide-react';
+import { formatINR } from '@utils/formatCurrency';
 import './EmployeeListPage.css';
 
+function getEmployeeName(employee) {
+  return String(
+    employee.name
+      || [employee.firstName || employee.first_name, employee.lastName || employee.last_name]
+        .filter(Boolean)
+        .join(' ')
+      || ''
+  ).trim();
+}
+
 export default function EmployeeListPage() {
+  const { role: currentRole } = useAuth();
   const { notify } = useNotification();
   const { employees, addEmployee, updateEmployee, deleteEmployee, departments, shifts } = useAttendanceSystem();
 
@@ -56,10 +69,11 @@ export default function EmployeeListPage() {
     email: '',
     phone: '',
     password: '',
+    role: 'EMPLOYEE',
     department_code: departments[0]?.department_code || 'FA001',
     shift_id: shifts[0]?.id || shifts[0]?.shift_code || '1b5ed5c4-ed51-4dcf-9107-96ae577c61d3',
     salary_type: 'Hourly',
-    base_salary: 28.00,
+    base_salary: '',
     status: 'ACTIVE',
   };
 
@@ -69,17 +83,20 @@ export default function EmployeeListPage() {
   // Filtered employees list
   const filteredEmployees = useMemo(() => {
     return employees.filter((emp) => {
+      if (!emp) return false;
       const q = search.toLowerCase();
       const matchesSearch =
-        emp.name.toLowerCase().includes(q) ||
-        emp.employee_code.toLowerCase().includes(q) ||
-        emp.email.toLowerCase().includes(q) ||
-        (emp.role && emp.role.toLowerCase().includes(q));
+        getEmployeeName(emp).toLowerCase().includes(q) ||
+        String(emp.employee_code || '').toLowerCase().includes(q) ||
+        String(emp.email || '').toLowerCase().includes(q) ||
+        String(emp.role || '').toLowerCase().includes(q);
 
       const matchesDept = deptFilter
         ? normalizeDepartmentCode(emp.department_code) === deptFilter
         : true;
-      const matchesSalaryType = salaryTypeFilter ? emp.salary_type === salaryTypeFilter : true;
+      const matchesSalaryType = salaryTypeFilter
+        ? String(emp.salary_type).toUpperCase() === salaryTypeFilter.toUpperCase()
+        : true;
 
       return matchesSearch && matchesDept && matchesSalaryType;
     });
@@ -113,8 +130,8 @@ export default function EmployeeListPage() {
     if (!editingEmployee) {
       if (!form.password || !form.password.trim()) {
         errs.password = 'Initial password is required';
-      } else if (form.password.length < 6) {
-        errs.password = 'Password must be at least 6 characters long';
+      } else if (form.password.length < 12) {
+        errs.password = 'Password must be at least 12 characters long';
       }
     }
     if (!form.base_salary || form.base_salary <= 0) errs.base_salary = 'Enter a valid positive salary';
@@ -142,9 +159,9 @@ export default function EmployeeListPage() {
       departmentCode: form.department_code,
       shift_id: form.shift_id,
       shiftId: form.shift_id,
-      role: 'EMPLOYEE',
+      role: form.role || 'EMPLOYEE',
       salary_type: (form.salary_type || 'Hourly').toUpperCase(),
-      base_salary: Number(form.base_salary) || 28.00,
+      base_salary: Number(form.base_salary),
       status: form.status || 'ACTIVE',
       ...(editingEmployee ? {} : { password: form.password.trim() }),
     };
@@ -163,24 +180,30 @@ export default function EmployeeListPage() {
       setFormErrors({});
       setShowPassword(false);
     } catch (err) {
-      notify.error(err.message || 'Failed to save employee to database');
+      notify.error(err.response?.data?.message || err.message || 'Failed to save employee to database');
     }
   };
 
   const openEditEmployee = (employee) => {
-    const [firstName, ...lastParts] = employee.name.split(' ');
+    const [firstName = '', ...lastParts] = String(employee.name || '').split(' ');
+    const employeeDepartment = String(employee.department_code || employee.departmentCode || '');
+    const matchingDepartment = departments.find((department) =>
+      department.department_code === employeeDepartment
+      || department.name?.toLowerCase() === employeeDepartment.toLowerCase()
+    );
     setEditingEmployee(employee);
     setForm({
       ...initialForm,
-      employee_code: employee.employee_code,
+      employee_code: employee.employee_code || employee.employeeCode || employee.id || '',
       firstName,
       lastName: lastParts.join(' '),
       email: employee.email || '',
       phone: employee.phone || '',
       password: '',
-      department_code: normalizeDepartmentCode(employee.department_code),
+      role: employee.role || 'EMPLOYEE',
+      department_code: matchingDepartment?.department_code || employeeDepartment || initialForm.department_code,
       shift_id: employee.shift_id,
-      salary_type: employee.salary_type || 'Hourly',
+      salary_type: String(employee.salary_type).toUpperCase() === 'HOURLY' ? 'Hourly' : 'Monthly',
       base_salary: Number(employee.base_salary) || 0,
       status: employee.status || 'ACTIVE',
     });
@@ -306,9 +329,9 @@ export default function EmployeeListPage() {
                     </td>
                     <td className="dt__td">
                       <div className="emp-cell">
-                        <Avatar name={emp.name} size="sm" />
+                        <Avatar name={getEmployeeName(emp) || emp.employee_code} size="sm" />
                         <div>
-                          <p className="emp-cell__name">{emp.name}</p>
+                          <p className="emp-cell__name">{getEmployeeName(emp) || 'Name unavailable'}</p>
                           <p className="emp-cell__role">{emp.role}</p>
                         </div>
                       </div>
@@ -325,9 +348,7 @@ export default function EmployeeListPage() {
                       </span>
                     </td>
                     <td className="dt__td font-mono" style={{ fontWeight: 600 }}>
-                      {emp.salary_type === 'Hourly'
-                        ? `$${Number(emp.base_salary).toFixed(2)} / hr`
-                        : `$${Number(emp.base_salary).toLocaleString('en-US', { minimumFractionDigits: 2 })} / mo`}
+                      {formatINR(emp.base_salary)} / {String(emp.salary_type).toUpperCase() === 'HOURLY' ? 'hr' : 'mo'}
                     </td>
                     <td className="dt__td">
                       <Badge
@@ -445,6 +466,25 @@ export default function EmployeeListPage() {
               </select>
             </div>
 
+            <div>
+              <label className="form-label">
+                Account Role <span className="text-rose">*</span>
+              </label>
+              <select
+                name="role"
+                className="form-input form-select"
+                value={form.role}
+                onChange={handleFormChange}
+              >
+                <option value="EMPLOYEE">Employee</option>
+                <option value="SUPERVISOR">Supervisor</option>
+                <option value={ROLES.HR_MANAGER}>HR Manager</option>
+                {currentRole === ROLES.SUPER_ADMIN && (
+                  <option value={ROLES.SUPER_ADMIN}>Super Admin</option>
+                )}
+              </select>
+            </div>
+
             {/* 3. First Name */}
             <div>
               <label className="form-label">
@@ -529,7 +569,8 @@ export default function EmployeeListPage() {
                     className={`form-input has-icon ${formErrors.password ? 'form-input--error' : ''}`}
                     value={form.password}
                     onChange={handleFormChange}
-                    placeholder="Min. 6 characters (e.g. TempPass2026!)"
+                    placeholder="At least 12 characters"
+                    minLength={12}
                     autoComplete="new-password"
                     style={{ paddingRight: '40px' }}
                   />
@@ -558,7 +599,7 @@ export default function EmployeeListPage() {
                   <span className="form-error">{formErrors.password}</span>
                 ) : (
                   <span className="form-help-text" style={{ fontSize: '11px', color: 'var(--color-text-muted)', marginTop: '4px', display: 'block' }}>
-                    Super Admin creates this password once. For security &amp; privacy, only the employee can change it afterwards.
+                    Use at least 12 characters. Only the employee can change this password after registration.
                   </span>
                 )}
               </div>
@@ -634,12 +675,13 @@ export default function EmployeeListPage() {
             {/* 9. Base Salary (spans 2 columns on desktop for perfect balance) */}
             <div className="emp-form-grid__full">
               <label className="form-label">
-                Base Salary ({form.salary_type === 'Hourly' ? '$/hour' : '$/month'}) <span className="text-rose">*</span>
+                Base Salary (₹/{form.salary_type === 'Hourly' ? 'hour' : 'month'}) <span className="text-rose">*</span>
               </label>
               <div className="input-with-icon">
-                <DollarSign size={15} className="input-icon" />
+                <span className="input-icon" aria-hidden="true">₹</span>
                 <input
                   type="number"
+                  min="0.01"
                   step={form.salary_type === 'Hourly' ? '0.25' : '50'}
                   name="base_salary"
                   className={`form-input has-icon ${formErrors.base_salary ? 'form-input--error' : ''}`}

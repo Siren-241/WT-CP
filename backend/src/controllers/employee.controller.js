@@ -85,7 +85,23 @@ export const createEmployee = asyncHandler(async (req, res) => {
   if (!lastName || !lastName.trim()) {
     throw new ApiError(400, "lastName is required");
   }
-  const effectivePassword = password && password.length >= 6 ? password : "SecurePassword123!";
+  if (typeof departmentCode !== "string" || !departmentCode.trim()) {
+    throw new ApiError(400, "departmentCode is required");
+  }
+  if (!shiftId) {
+    throw new ApiError(400, "shiftId is required");
+  }
+  if (typeof password !== "string" || password.length < 12) {
+    throw new ApiError(400, "password is required and must be at least 12 characters long");
+  }
+  const ALLOWED_ROLES = ["SUPER_ADMIN", "HR_MANAGER", "SUPERVISOR", "EMPLOYEE"];
+  const upperRole = String(role || "EMPLOYEE").toUpperCase();
+  if (!ALLOWED_ROLES.includes(upperRole)) {
+    throw new ApiError(400, "role is not valid");
+  }
+  if (upperRole === "SUPER_ADMIN" && req.employee.role !== "SUPER_ADMIN") {
+    throw new ApiError(403, "Only a SUPER_ADMIN can create another SUPER_ADMIN");
+  }
 
   // Check if employeeCode already exists
   const cleanCode = employeeCode.trim();
@@ -103,51 +119,29 @@ export const createEmployee = asyncHandler(async (req, res) => {
   }
 
   // Validate or resolve departmentCode
-  let validDeptCode = departmentCode ? departmentCode.trim().toUpperCase() : null;
+  const requestedDepartment = departmentCode.trim();
   const deptCheck = await query(
-    "SELECT department_code FROM departments WHERE UPPER(department_code) = $1 OR UPPER(name) LIKE $2 LIMIT 1",
-    [validDeptCode, `%${validDeptCode}%`]
+    "SELECT department_code FROM departments WHERE UPPER(department_code) = $1 OR UPPER(name) = $1 LIMIT 1",
+    [requestedDepartment.toUpperCase()]
   );
-  if (deptCheck.rows.length > 0) {
-    validDeptCode = deptCheck.rows[0].department_code;
-  } else {
-    const defaultDept = await query("SELECT department_code FROM departments LIMIT 1");
-    if (defaultDept.rows.length > 0) {
-      validDeptCode = defaultDept.rows[0].department_code;
-    } else {
-      throw new ApiError(400, "No departments exist in system");
-    }
+  if (deptCheck.rows.length === 0) {
+    throw new ApiError(400, `Department '${requestedDepartment}' does not exist`);
   }
+  const validDeptCode = deptCheck.rows[0].department_code;
 
   // Validate or resolve shiftId
-  let validShiftId = shiftId;
+  const requestedShift = String(shiftId).trim();
   const shiftCheck = await query(
-    "SELECT id FROM shifts WHERE id::text = $1 OR UPPER(shift_name) LIKE $2 LIMIT 1",
-    [String(shiftId), `%${String(shiftId).toUpperCase()}%`]
+    "SELECT id FROM shifts WHERE id::text = $1 OR UPPER(shift_name) = $2 LIMIT 1",
+    [requestedShift, requestedShift.toUpperCase()]
   );
-  if (shiftCheck.rows.length > 0) {
-    validShiftId = shiftCheck.rows[0].id;
-  } else {
-    const defaultShift = await query("SELECT id FROM shifts LIMIT 1");
-    if (defaultShift.rows.length > 0) {
-      validShiftId = defaultShift.rows[0].id;
-    } else {
-      throw new ApiError(400, "No shifts exist in system");
-    }
+  if (shiftCheck.rows.length === 0) {
+    throw new ApiError(400, `Shift '${shiftId}' does not exist`);
   }
+  const validShiftId = shiftCheck.rows[0].id;
 
   // Normalize role to valid user_role_enum
-  const ALLOWED_ROLES = ["SUPER_ADMIN", "HR_MANAGER", "SUPERVISOR", "EMPLOYEE"];
-  const upperRole = String(role || "EMPLOYEE").toUpperCase();
-  const normalizedRole = ALLOWED_ROLES.includes(upperRole)
-    ? upperRole
-    : upperRole.includes("ADMIN")
-    ? "SUPER_ADMIN"
-    : upperRole.includes("HR")
-    ? "HR_MANAGER"
-    : upperRole.includes("SUPERVISOR")
-    ? "SUPERVISOR"
-    : "EMPLOYEE";
+  const normalizedRole = upperRole;
 
   // Normalize salaryType to valid salary_type_enum
   const ALLOWED_SALARY_TYPES = ["MONTHLY", "HOURLY"];
@@ -168,7 +162,7 @@ export const createEmployee = asyncHandler(async (req, res) => {
     shiftId: validShiftId,
     baseSalary: Number(baseSalary) || 0.0,
     salaryType: normalizedSalaryType,
-    password: effectivePassword,
+    password,
   });
 
   return res.status(201).json(
@@ -291,6 +285,9 @@ export const updateEmployee = asyncHandler(async (req, res) => {
       : upperRole.includes("SUPERVISOR")
       ? "SUPERVISOR"
       : "EMPLOYEE";
+    if (normalizedRole === "SUPER_ADMIN" && req.employee.role !== "SUPER_ADMIN") {
+      throw new ApiError(403, "Only a SUPER_ADMIN can assign the SUPER_ADMIN role");
+    }
   }
 
   // Validate departmentCode if provided

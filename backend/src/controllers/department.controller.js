@@ -47,6 +47,12 @@ export const createDepartment = asyncHandler(async (req, res) => {
       : is_mobile_enabled !== undefined
       ? Boolean(is_mobile_enabled)
       : false;
+  if (
+    req.employee.role !== "SUPER_ADMIN" &&
+    Boolean(isMobileEnabled ?? is_mobile_enabled)
+  ) {
+    throw new ApiError(403, "Only a SUPER_ADMIN can enable mobile attendance for a department");
+  }
 
   // Check if department code already exists
   const existingDept = await DepartmentModel.findByCode(code);
@@ -152,6 +158,13 @@ export const updateDepartment = asyncHandler(async (req, res) => {
       throw new ApiError(400, "Department name cannot be empty");
     }
     updatePayload.name = name.trim();
+  }
+
+  if (
+    req.employee.role !== "SUPER_ADMIN" &&
+    (isMobileEnabled !== undefined || is_mobile_enabled !== undefined)
+  ) {
+    throw new ApiError(403, "Only a SUPER_ADMIN can change department mobile attendance settings");
   }
 
   if (isMobileEnabled !== undefined) {

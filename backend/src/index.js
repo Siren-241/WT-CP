@@ -1,11 +1,6 @@
-import dotenv from "dotenv";
+import "dotenv/config";
 import connectDB from "./db/index.js";
 import { app } from "./app.js";
-
-// Load environment variables
-dotenv.config({
-  path: "./.env",
-});
 
 const PORT = process.env.PORT || 8000;
 

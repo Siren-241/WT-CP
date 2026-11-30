@@ -1,0 +1,171 @@
+.attendance-reports {
+  display: grid;
+  gap: var(--space-6);
+  padding: var(--space-6);
+}
+
+.attendance-reports__header,
+.attendance-reports__section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.attendance-reports__section-heading h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: var(--text-lg);
+}
+
+.attendance-reports__section-heading p {
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.attendance-reports__panel,
+.attendance-reports__status {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.attendance-reports__status-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--space-3);
+}
+
+.attendance-reports__status-card {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-2);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.attendance-reports__status-card strong {
+  color: var(--color-text-primary);
+  font-size: var(--text-xl);
+}
+
+.attendance-reports__filters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(140px, 1fr)) auto;
+  align-items: end;
+  gap: var(--space-3);
+}
+
+.attendance-reports__manual-form {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(160px, 1fr));
+  align-items: end;
+  gap: var(--space-3);
+}
+
+.attendance-reports__manual-form label {
+  display: grid;
+  gap: var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-medium);
+}
+
+.attendance-reports__filters label,
+.attendance-reports__stacked-form label,
+.attendance-reports__date-pair label {
+  display: grid;
+  gap: var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-medium);
+}
+
+.attendance-reports__management {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-5);
+}
+
+.attendance-reports__stacked-form {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.attendance-reports__date-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.attendance-reports__holiday-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.attendance-reports__holiday-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-2);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.attendance-reports__holiday-list time {
+  color: var(--color-text-primary);
+  font-family: var(--font-mono);
+}
+
+@media (max-width: 1000px) {
+  .attendance-reports__filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .attendance-reports__manual-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 700px) {
+  .attendance-reports {
+    padding: var(--space-4);
+  }
+
+  .attendance-reports__header,
+  .attendance-reports__section-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .attendance-reports__management {
+    grid-template-columns: 1fr;
+  }
+
+  .attendance-reports__filters {
+    grid-template-columns: 1fr;
+  }
+
+  .attendance-reports__manual-form {
+    grid-template-columns: 1fr;
+  }
+
+  .attendance-reports__date-pair {
+    grid-template-columns: 1fr;
+  }
+}

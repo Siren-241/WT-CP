@@ -25,7 +25,7 @@ import DepartmentListPage    from '@pages/hr/departments/DepartmentListPage';
 import DepartmentFormPage    from '@pages/hr/departments/DepartmentFormPage';
 import ShiftListPage         from '@pages/hr/shifts/ShiftListPage';
 import ShiftAssignPage       from '@pages/hr/shifts/ShiftAssignPage';
-import ExportPage            from '@pages/hr/export/ExportPage';
+import AttendanceReportsPage from '@pages/hr/export/AttendanceReportsPage';
 
 // Admin module
 import AdminLayout           from '@pages/admin/AdminLayout';
@@ -56,7 +56,10 @@ const router = createBrowserRouter([
   {
     element: <ProtectedRoute />,
     children: [
-      { path: ROUTES.DASHBOARD, element: <DashboardPage /> },
+      {
+        element: <RoleGuard allowedRoles={HR_ROLES} />,
+        children: [{ path: ROUTES.DASHBOARD, element: <DashboardPage /> }],
+      },
 
       // ── HR Module ──────────────────────────────────────
       {
@@ -77,7 +80,7 @@ const router = createBrowserRouter([
               { path: ROUTES.HR.SHIFTS,                element: <ShiftListPage /> },
               { path: '/hr/shifts/calendar',           element: <Navigate to={ROUTES.HR.SHIFTS} replace /> },
               { path: ROUTES.HR.SHIFT_ASSIGN,          element: <ShiftAssignPage /> },
-              { path: ROUTES.HR.EXPORT,                element: <ExportPage /> },
+              { path: ROUTES.HR.EXPORT,                element: <AttendanceReportsPage /> },
             ],
           },
         ],
@@ -85,7 +88,7 @@ const router = createBrowserRouter([
 
       // ── Admin Module ───────────────────────────────────
       {
-        element: <RoleGuard allowedRoles={HR_ROLES} />,
+        element: <RoleGuard allowedRoles={ADMIN_ROLES} />,
         children: [
           {
             path: ROUTES.ADMIN.ROOT,

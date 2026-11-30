@@ -6,6 +6,7 @@ import { useNotification } from '@context/NotificationContext';
 import employeeService from '@api/employeeService';
 import { parseApiError } from '@utils/errorHandler';
 import { formatDate } from '@utils/formatDate';
+import { formatINR } from '@utils/formatCurrency';
 import Avatar from '@components/common/Avatar';
 import Badge from '@components/common/Badge';
 import Card from '@components/common/Card';
@@ -77,6 +78,10 @@ export default function EmployeeDetailPage() {
               <InfoRow label="Department" value={employee.department} />
               <InfoRow label="Join Date"  value={formatDate(employee.joinDate)} />
               <InfoRow label="Employee ID" value={employee.employeeId} />
+              <InfoRow
+                label="Base Salary"
+                value={`${formatINR(employee.base_salary ?? employee.baseSalary)} / ${String(employee.salary_type ?? employee.salaryType).toUpperCase() === 'HOURLY' ? 'hour' : 'month'}`}
+              />
             </div>
           </Card.Body>
         </Card>

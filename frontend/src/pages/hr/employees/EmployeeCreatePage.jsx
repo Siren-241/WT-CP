@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ROUTES } from '@router/routes';
 import { useNotification } from '@context/NotificationContext';
+import { useAttendanceSystem } from '@context/AttendanceSystemContext';
 import employeeService from '@api/employeeService';
 import { parseApiError } from '@utils/errorHandler';
 import FormInput from '@components/forms/FormInput';
@@ -10,23 +11,23 @@ import FormActions from '@components/forms/FormActions';
 import Card from '@components/common/Card';
 import './EmployeeFormPage.css';
 
-const DEPT_OPTIONS = [
-  { value: 'HR Department',      label: 'HR Department' },
-  { value: 'IT Department',      label: 'IT Department' },
-  { value: 'Factory Department', label: 'Factory Department' },
-];
-
-const STATUS_OPTIONS = [
-  { value: 'active',   label: 'Active' },
-  { value: 'inactive', label: 'Inactive' },
-  { value: 'pending',  label: 'Pending' },
-];
-
-const INITIAL = { name: '', email: '', phone: '', department: '', role: '', status: 'active', joinDate: '' };
+const INITIAL = {
+  employeeCode: '',
+  name: '',
+  email: '',
+  phone: '',
+  departmentCode: '',
+  shiftId: '',
+  role: 'EMPLOYEE',
+  baseSalary: '',
+  salaryType: 'MONTHLY',
+  password: '',
+};
 
 export default function EmployeeCreatePage() {
   const navigate    = useNavigate();
   const { notify }  = useNotification();
+  const { departments, shifts } = useAttendanceSystem();
   const [form, setForm]     = useState(INITIAL);
   const [errors, setErrors] = useState({});
   const [isLoading, setLoading] = useState(false);
@@ -37,9 +38,18 @@ export default function EmployeeCreatePage() {
 
   function validate() {
     const errs = {};
-    if (!form.name)       errs.name       = 'Name is required';
-    if (!form.email)      errs.email      = 'Email is required';
-    if (!form.department) errs.department = 'Department is required';
+    const nameParts = form.name.trim().split(/\s+/);
+    if (!form.employeeCode.trim()) errs.employeeCode = 'Employee code is required';
+    if (nameParts.length < 2 || !nameParts[0] || !nameParts[1]) {
+      errs.name = 'Enter first and last name';
+    }
+    if (!form.email.trim()) errs.email = 'Email is required';
+    if (!form.departmentCode) errs.departmentCode = 'Department is required';
+    if (!form.shiftId) errs.shiftId = 'Shift is required';
+    if (form.password.length < 12) errs.password = 'Password must be at least 12 characters';
+    if (!Number.isFinite(Number(form.baseSalary)) || Number(form.baseSalary) <= 0) {
+      errs.baseSalary = 'Enter a valid positive salary in rupees';
+    }
     return errs;
   }
 
@@ -49,7 +59,20 @@ export default function EmployeeCreatePage() {
     if (Object.keys(errs).length) { setErrors(errs); return; }
     setLoading(true);
     try {
-      await employeeService.createEmployee(form);
+      const [firstName, ...lastNameParts] = form.name.trim().split(/\s+/);
+      await employeeService.createEmployee({
+        employeeCode: form.employeeCode.trim(),
+        firstName,
+        lastName: lastNameParts.join(' '),
+        email: form.email.trim(),
+        phone: form.phone.trim() || null,
+        departmentCode: form.departmentCode,
+        shiftId: form.shiftId,
+        role: form.role,
+        baseSalary: Number(form.baseSalary),
+        salaryType: form.salaryType,
+        password: form.password,
+      });
       notify.success('Employee added successfully!');
       navigate(ROUTES.HR.EMPLOYEES);
     } catch (err) {
@@ -73,13 +96,29 @@ export default function EmployeeCreatePage() {
         <Card.Body>
           <form onSubmit={handleSubmit} noValidate>
             <div className="emp-form__grid">
+              <FormInput id="emp-code" label="Employee Code" placeholder="EMP-0001" value={form.employeeCode} onChange={set('employeeCode')} error={errors.employeeCode} required />
               <FormInput id="emp-name"  label="Full Name"  placeholder="Jane Doe" value={form.name}  onChange={set('name')}  error={errors.name}  required />
               <FormInput id="emp-email" label="Email"      type="email" placeholder="jane@company.com" value={form.email} onChange={set('email')} error={errors.email} required />
               <FormInput id="emp-phone" label="Phone"      type="tel" placeholder="+1 555 000 0000" value={form.phone} onChange={set('phone')} />
-              <FormInput id="emp-role"  label="Job Title"  placeholder="Software Engineer" value={form.role}  onChange={set('role')} />
-              <FormSelect id="emp-dept" label="Department" options={DEPT_OPTIONS} placeholder="Select department" value={form.department} onChange={set('department')} error={errors.department} required />
-              <FormSelect id="emp-status" label="Status"   options={STATUS_OPTIONS} value={form.status} onChange={set('status')} />
-              <FormInput id="emp-join"  label="Join Date"  type="date" value={form.joinDate} onChange={set('joinDate')} />
+              <FormSelect id="emp-role" label="Role" value={form.role} onChange={set('role')} options={[
+                { value: 'EMPLOYEE', label: 'Employee' },
+                { value: 'SUPERVISOR', label: 'Supervisor' },
+                { value: 'HR_MANAGER', label: 'HR Manager' },
+              ]} />
+              <FormSelect id="emp-dept" label="Department" options={departments.map((department) => ({
+                value: department.department_code,
+                label: `${department.name} (${department.department_code})`,
+              }))} placeholder="Select department" value={form.departmentCode} onChange={set('departmentCode')} error={errors.departmentCode} required />
+              <FormSelect id="emp-shift" label="Shift" options={shifts.map((shift) => ({
+                value: shift.id,
+                label: `${shift.name} (${shift.startTime} - ${shift.endTime})`,
+              }))} placeholder="Select shift" value={form.shiftId} onChange={set('shiftId')} error={errors.shiftId} required />
+              <FormInput id="emp-salary" label={`Base Salary (₹/${form.salaryType === 'HOURLY' ? 'hour' : 'month'})`} type="number" min="0.01" step="0.01" helper="Enter the amount directly in Indian rupees." value={form.baseSalary} onChange={set('baseSalary')} error={errors.baseSalary} required />
+              <FormSelect id="emp-salary-type" label="Salary Type" value={form.salaryType} onChange={set('salaryType')} options={[
+                { value: 'MONTHLY', label: 'Monthly' },
+                { value: 'HOURLY', label: 'Hourly' },
+              ]} />
+              <FormInput id="emp-password" label="Initial Password" type="password" autoComplete="new-password" helper="Use at least 12 characters." value={form.password} onChange={set('password')} error={errors.password} required />
             </div>
             <FormActions isLoading={isLoading} submitLabel="Add Employee" onCancel={() => navigate(ROUTES.HR.EMPLOYEES)} />
           </form>

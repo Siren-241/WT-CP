@@ -1,6 +1,6 @@
-# Implemented APIs Guide (Phase 1 to Phase 4)
+# Implemented APIs Guide (Phase 1 to Phase 5)
 
-Comprehensive guide containing all completed endpoints for **Phase 1 (Authentication & Security)**, **Phase 2 (Master Data & Configuration)**, **Phase 3 (Employee & Biometric Management)**, and **Phase 4 (Hardware Integration & Attendance Core)**, complete with sample requests, responses, and Postman testing instructions.
+Guide to the implemented endpoints for **Phase 1 (Authentication & Security)** through **Phase 5 (HR Reporting & Leave Management)**. The [API contract](./API_Contract.md) remains the detailed source of truth.
 
 ---
 
@@ -46,6 +46,7 @@ Comprehensive guide containing all completed endpoints for **Phase 1 (Authentica
     - [1. Face Verification Check-In](#1-face-verification-check-in)
     - [2. High-Frequency Tracking Pings](#2-high-frequency-tracking-pings)
     - [3. Attendance Check-Out](#3-attendance-check-out)
+- [Phase 5: HR Reporting & Leave Management](#phase-5-hr-reporting--leave-management)
 
 ---
 
@@ -59,16 +60,15 @@ Comprehensive guide containing all completed endpoints for **Phase 1 (Authentica
   ```
   *(In Postman, go to the **Authorization** tab, select **Type: Bearer Token**, and paste your token).*
 
-### Persistent Test Admin Credentials (DO NOT DELETE)
-* **Employee Code**: `EMP-TEST-ADMIN`
-* **Password**: `SecurePassword123!`
-* **Role**: `SUPER_ADMIN`
-* **Note**: Reserved for testing and automated evaluation. Do not delete or alter this record.
+### Initial Administrator Setup
+* Copy `.env.example` to `.env` and set the `BOOTSTRAP_ADMIN_*` fields.
+* Run `npm run db:seed-master`, `npm run db:migrate`, and then `npm run db:bootstrap-admin` from the backend directory.
+* The bootstrap command creates one administrator only when one does not already exist. Never commit `.env`.
 
 ### Pre-Deployment Security Notice
 > [!CAUTION]
-> - `POST /api/v1/auth/register` is currently **unprotected (public)** for dev bootstrapping and initial seeding. **It MUST be changed before deployment** (either removed in favor of `POST /api/v1/employees` or protected with `verifyJWT` and `authorizeRoles(SUPER_ADMIN)`).
-> - `HARDWARE_SECRET_TOKEN` must be rotated from the default dev fallback (`factory_hw_secret_key_2026`) in production via environment variables.
+> - `POST /api/v1/auth/register` requires an authenticated `HR_MANAGER` or `SUPER_ADMIN`; only a `SUPER_ADMIN` can create another `SUPER_ADMIN`.
+> - Hardware endpoints require `HARDWARE_SECRET_TOKEN`; no fallback token is used.
 
 ---
 
@@ -98,14 +98,15 @@ Check whether the server and database are healthy.
 
 ---
 
-### 2. Register Employee - endpoint only for dev and testing!!
-Register a new employee with a specified role (`SUPER_ADMIN`, `HR_MANAGER`, `SUPERVISOR`, `EMPLOYEE`).
+### 2. Register Employee
+Authenticated HR Managers and Super Admins can register employees. Only a Super Admin can create another Super Admin.
 
 * **Method**: `POST`
 * **URL**: `http://localhost:8000/api/v1/auth/register`
-* **Access**: Public (Development only — **MUST be removed before deployment**)
+* **Access**: Private (`HR_MANAGER`, `SUPER_ADMIN`); only `SUPER_ADMIN` can create another administrator
 * **Headers**:
   ```http
+  Authorization: Bearer {{ACCESS_TOKEN}}
   Content-Type: application/json
   ```
 * **Request Body**:
@@ -121,7 +122,7 @@ Register a new employee with a specified role (`SUPER_ADMIN`, `HR_MANAGER`, `SUP
   "shiftId": "a1b2c3d4-e5f6-7a8b-9c0d-e1f2a3b4c5d6",
   "baseSalary": 60000.00,
   "salaryType": "MONTHLY",
-  "password": "SecurePassword123!"
+  "password": "YOUR_UNIQUE_PASSWORD_AT_LEAST_12_CHARACTERS"
 }
 ```
 
@@ -163,7 +164,7 @@ Authenticate with employee code and password to receive JWT tokens.
 ```json
 {
   "employeeCode": "EMP-HR-01",
-  "password": "SecurePassword123!"
+  "password": "YOUR_UNIQUE_PASSWORD_AT_LEAST_12_CHARACTERS"
 }
 ```
 
@@ -268,8 +269,8 @@ Change account password.
 * **Request Body**:
 ```json
 {
-  "currentPassword": "SecurePassword123!",
-  "newPassword": "NewSecurePassword456!"
+  "currentPassword": "YOUR_CURRENT_PASSWORD",
+  "newPassword": "YOUR_NEW_UNIQUE_PASSWORD_AT_LEAST_12_CHARACTERS"
 }
 ```
 
@@ -943,7 +944,7 @@ Receive hardware punch events from biometric terminals or terminal simulators. E
 * **Access**: Hardware Terminal (Requires `X-Hardware-Token`)
 * **Headers**:
   ```http
-  X-Hardware-Token: factory_hw_secret_key_2026
+  X-Hardware-Token: {{HARDWARE_SECRET_TOKEN}}
   Content-Type: application/json
   ```
 * **Request Body (Check-in)**:
@@ -1002,7 +1003,7 @@ Periodic operational heartbeat signal transmitted from physical terminals.
 * **Access**: Hardware Terminal (Requires `X-Hardware-Token`)
 * **Headers**:
   ```http
-  X-Hardware-Token: factory_hw_secret_key_2026
+  X-Hardware-Token: {{HARDWARE_SECRET_TOKEN}}
   Content-Type: application/json
   ```
 * **Request Body**:
@@ -1140,3 +1141,61 @@ Manually terminate active Web or Mobile attendance session. Executes automatic r
 }
 ```
 
+---
+
+## Phase 5: HR Reporting & Leave Management
+
+These endpoints require an authenticated `HR_MANAGER` or `SUPER_ADMIN`. JSON attendance records are paginated (`page`, `limit`, maximum `limit` 100). A CSV request exports every row matching the filters, without pagination.
+
+### Live status
+
+```http
+GET http://localhost:8000/api/v1/attendance/live-status
+Authorization: Bearer {{ACCESS_TOKEN}}
+```
+
+### Attendance records and CSV
+
+```http
+GET http://localhost:8000/api/v1/attendance/records?page=1&limit=25&departmentCode=HR001&startDate=2026-11-01&endDate=2026-11-30
+Authorization: Bearer {{ACCESS_TOKEN}}
+```
+
+For CSV, use `GET /api/v1/attendance/records?format=csv` or set `Accept: text/csv`. Supported filters are `startDate`, `endDate`, `departmentCode`, and `employeeCode`.
+
+### Holidays
+
+```http
+GET http://localhost:8000/api/v1/calendar/holidays
+Authorization: Bearer {{ACCESS_TOKEN}}
+```
+
+```http
+POST http://localhost:8000/api/v1/calendar/holidays
+Authorization: Bearer {{ACCESS_TOKEN}}
+Content-Type: application/json
+```
+
+```json
+{
+  "holidayDate": "2026-12-25",
+  "description": "Factory holiday"
+}
+```
+
+### Employee leave
+
+```http
+POST http://localhost:8000/api/v1/attendance/leaves
+Authorization: Bearer {{ACCESS_TOKEN}}
+Content-Type: application/json
+```
+
+```json
+{
+  "employeeCode": "EMP-9501",
+  "startDate": "2026-12-10",
+  "endDate": "2026-12-12",
+  "leaveType": "SICK"
+}
+```

@@ -17,6 +17,23 @@ import {
 } from "../utils/attendance.js";
 import { TRACKING_STATES } from "../constant.js";
 
+const ATTENDANCE_STATUSES = new Set([
+  "PRESENT",
+  "HALF_DAY",
+  "ABSENT",
+  "ON_LEAVE",
+  "IN_PROGRESS",
+  "REQUIRES_HR_REVIEW",
+]);
+
+function parseAttendanceTimestamp(value, fieldName) {
+  const timestamp = new Date(value);
+  if (!value || Number.isNaN(timestamp.getTime())) {
+    throw new ApiError(400, `${fieldName} must be a valid date and time`);
+  }
+  return timestamp;
+}
+
 /**
  * @route   POST /api/v1/attendance/verify-face
  * @desc    Initialize a Web Portal or Mobile App attendance session by verifying camera face frame.
@@ -406,7 +423,9 @@ export const getRecentAttendance = asyncHandler(async (req, res) => {
     time: row.check_in_time ? new Date(row.check_in_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : "—",
     source: row.source === "HARDWARE" ? "Hardware RFID" : row.source === "MOBILE" ? "Mobile GPS" : "Web Portal",
     terminal: row.source === "HARDWARE" ? "Main Gate Terminal" : "Employee Portal",
-    status: row.status === "ON_TIME" ? "ON_TIME" : row.status === "LATE" ? "LATE" : row.status === "OVERTIME" ? "OVERTIME" : "ON_TIME",
+    status: row.status,
+    checkInTime: row.check_in_time,
+    checkOutTime: row.check_out_time,
     isOvertime: (row.total_overtime_minutes || 0) > 0,
   }));
 
@@ -421,9 +440,9 @@ export const getRecentAttendance = asyncHandler(async (req, res) => {
  * @access  Private (SUPER_ADMIN, HR_MANAGER)
  */
 export const recordManualAttendance = asyncHandler(async (req, res) => {
-  const { employeeCode, date, checkInTime, checkOutTime, status = "ON_TIME", source = "WEB" } = req.body;
+  const { employeeCode, date, checkInTime, checkOutTime, status } = req.body;
 
-  if (!employeeCode || !employeeCode.trim()) {
+  if (typeof employeeCode !== "string" || !employeeCode.trim()) {
     throw new ApiError(400, "employeeCode is required");
   }
 
@@ -434,16 +453,33 @@ export const recordManualAttendance = asyncHandler(async (req, res) => {
   }
 
   const attendanceDate = date || new Date().toISOString().slice(0, 10);
-  const effectiveCheckIn = checkInTime ? new Date(checkInTime) : new Date();
-  const effectiveCheckOut = checkOutTime ? new Date(checkOutTime) : null;
-
-  let totalRegularMinutes = 0;
-  let totalOvertimeMinutes = 0;
-  if (effectiveCheckOut && effectiveCheckIn) {
-    const elapsedMinutes = Math.max(0, Math.round((effectiveCheckOut.getTime() - effectiveCheckIn.getTime()) / 60000));
-    totalRegularMinutes = Math.min(elapsedMinutes, 480);
-    totalOvertimeMinutes = Math.max(0, elapsedMinutes - 480);
+  if (
+    typeof attendanceDate !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(attendanceDate) ||
+    Number.isNaN(Date.parse(`${attendanceDate}T00:00:00.000Z`)) ||
+    new Date(`${attendanceDate}T00:00:00.000Z`).toISOString().slice(0, 10) !== attendanceDate
+  ) {
+    throw new ApiError(400, "date must be a valid YYYY-MM-DD date");
   }
+  if (status !== undefined && !ATTENDANCE_STATUSES.has(status)) {
+    throw new ApiError(400, `status must be one of: ${[...ATTENDANCE_STATUSES].join(", ")}`);
+  }
+  if (!checkInTime) {
+    throw new ApiError(400, "checkInTime is required because the attendance table requires a check-in timestamp");
+  }
+  const effectiveCheckIn = parseAttendanceTimestamp(checkInTime, "checkInTime");
+  const effectiveCheckOut = checkOutTime ? parseAttendanceTimestamp(checkOutTime, "checkOutTime") : null;
+  if (effectiveCheckOut && effectiveCheckOut < effectiveCheckIn) {
+    throw new ApiError(400, "checkOutTime cannot be earlier than checkInTime");
+  }
+
+  const shift = employee.shift_id ? await ShiftModel.findById(employee.shift_id) : null;
+  const attendanceTotals = effectiveCheckOut
+    ? calculateShiftAttendance(effectiveCheckIn, effectiveCheckOut, shift)
+    : { totalRegularMinutes: 0, totalOvertimeMinutes: 0, status: "IN_PROGRESS" };
+  const attendanceStatus = status === "IN_PROGRESS" && effectiveCheckOut
+    ? attendanceTotals.status
+    : (status || attendanceTotals.status);
 
   const text = `
     INSERT INTO attendance_sessions (
@@ -461,16 +497,24 @@ export const recordManualAttendance = asyncHandler(async (req, res) => {
     RETURNING *;
   `;
 
-  const result = await query(text, [
-    employee.employee_code,
-    attendanceDate,
-    source,
-    effectiveCheckIn,
-    effectiveCheckOut,
-    totalRegularMinutes,
-    totalOvertimeMinutes,
-    status,
-  ]);
+  let result;
+  try {
+    result = await query(text, [
+      employee.employee_code,
+      attendanceDate,
+      "WEB",
+      effectiveCheckIn,
+      effectiveCheckOut,
+      attendanceTotals.totalRegularMinutes,
+      attendanceTotals.totalOvertimeMinutes,
+      attendanceStatus,
+    ]);
+  } catch (error) {
+    if (error.code === "23505") {
+      throw new ApiError(409, `Attendance for ${employee.employee_code} on ${attendanceDate} already exists`);
+    }
+    throw error;
+  }
 
   return res.status(201).json(
     new ApiResponse(201, result.rows[0], "Attendance recorded successfully")
@@ -489,10 +533,33 @@ export const updateAttendanceSession = asyncHandler(async (req, res) => {
   if (!sessionId) {
     throw new ApiError(400, "sessionId parameter is required");
   }
+  if (status !== undefined && !ATTENDANCE_STATUSES.has(status)) {
+    throw new ApiError(400, `status must be one of: ${[...ATTENDANCE_STATUSES].join(", ")}`);
+  }
+
+  const existingResult = await query(
+    "SELECT employee_code, check_in_time, check_out_time FROM attendance_sessions WHERE id = $1",
+    [sessionId]
+  );
+  const existingSession = existingResult.rows[0];
+  if (!existingSession) {
+    throw new ApiError(404, `Attendance session '${sessionId}' not found`);
+  }
 
   const updates = [];
   const values = [];
   let paramIdx = 1;
+  const timestampsChanged = checkInTime !== undefined || checkOutTime !== undefined;
+  const effectiveCheckIn = checkInTime === undefined
+    ? new Date(existingSession.check_in_time)
+    : parseAttendanceTimestamp(checkInTime, "checkInTime");
+  const effectiveCheckOut = checkOutTime === undefined
+    ? (existingSession.check_out_time ? new Date(existingSession.check_out_time) : null)
+    : (checkOutTime ? parseAttendanceTimestamp(checkOutTime, "checkOutTime") : null);
+
+  if (effectiveCheckOut && effectiveCheckOut < effectiveCheckIn) {
+    throw new ApiError(400, "checkOutTime cannot be earlier than checkInTime");
+  }
 
   if (status !== undefined) {
     updates.push(`status = $${paramIdx++}`);
@@ -500,17 +567,38 @@ export const updateAttendanceSession = asyncHandler(async (req, res) => {
   }
   if (checkInTime !== undefined) {
     updates.push(`check_in_time = $${paramIdx++}`);
-    values.push(new Date(checkInTime));
+    values.push(effectiveCheckIn);
   }
   if (checkOutTime !== undefined) {
     updates.push(`check_out_time = $${paramIdx++}`);
-    values.push(checkOutTime ? new Date(checkOutTime) : null);
+    values.push(effectiveCheckOut);
+  }
+  if (timestampsChanged) {
+    const employee = await EmployeeModel.findByEmployeeCode(existingSession.employee_code);
+    const shift = employee?.shift_id ? await ShiftModel.findById(employee.shift_id) : null;
+    const totals = effectiveCheckOut
+      ? calculateShiftAttendance(effectiveCheckIn, effectiveCheckOut, shift)
+      : { totalRegularMinutes: 0, totalOvertimeMinutes: 0, status: "IN_PROGRESS" };
+    updates.push(`total_regular_minutes = $${paramIdx++}`);
+    values.push(totals.totalRegularMinutes);
+    updates.push(`total_overtime_minutes = $${paramIdx++}`);
+    values.push(totals.totalOvertimeMinutes);
+    if (status === undefined || (status === "IN_PROGRESS" && effectiveCheckOut)) {
+      updates.push(`status = $${paramIdx++}`);
+      values.push(totals.status);
+    }
   }
   if (totalRegularMinutes !== undefined) {
+    if (!Number.isInteger(Number(totalRegularMinutes)) || Number(totalRegularMinutes) < 0) {
+      throw new ApiError(400, "totalRegularMinutes must be a non-negative integer");
+    }
     updates.push(`total_regular_minutes = $${paramIdx++}`);
     values.push(Number(totalRegularMinutes));
   }
   if (totalOvertimeMinutes !== undefined) {
+    if (!Number.isInteger(Number(totalOvertimeMinutes)) || Number(totalOvertimeMinutes) < 0) {
+      throw new ApiError(400, "totalOvertimeMinutes must be a non-negative integer");
+    }
     updates.push(`total_overtime_minutes = $${paramIdx++}`);
     values.push(Number(totalOvertimeMinutes));
   }
@@ -530,9 +618,6 @@ export const updateAttendanceSession = asyncHandler(async (req, res) => {
   `;
 
   const result = await query(text, values);
-  if (result.rows.length === 0) {
-    throw new ApiError(404, `Attendance session '${sessionId}' not found`);
-  }
 
   return res.status(200).json(
     new ApiResponse(200, result.rows[0], "Attendance session updated successfully")

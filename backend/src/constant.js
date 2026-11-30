@@ -35,7 +35,7 @@ export const TRACKING_STATES = Object.freeze({
 });
 
 export const HARDWARE_CONFIG = Object.freeze({
-  SECRET_TOKEN: process.env.HARDWARE_SECRET_TOKEN || "factory_hw_secret_key_2026",
+  SECRET_TOKEN: process.env.HARDWARE_SECRET_TOKEN,
 });
 
 export const COOKIE_OPTIONS = Object.freeze({

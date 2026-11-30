@@ -3,6 +3,25 @@ const { Pool } = pg;
 
 let pool;
 
+const isRetryableConnectionError = (error) => {
+  const retryableCodes = new Set([
+    "ECONNRESET",
+    "ECONNREFUSED",
+    "ETIMEDOUT",
+    "EHOSTUNREACH",
+    "ENETUNREACH",
+    "EAI_AGAIN",
+  ]);
+  const errorCode = error?.code || error?.cause?.code;
+  const errorMessage = `${error?.message || ""} ${error?.cause?.message || ""}`.toLowerCase();
+
+  return (
+    retryableCodes.has(errorCode) ||
+    errorMessage.includes("connection terminated due to connection timeout") ||
+    errorMessage.includes("connection terminated unexpectedly")
+  );
+};
+
 const connectDB = async () => {
   try {
     const connectionString = process.env.DATABASE_URL;
@@ -17,16 +36,30 @@ const connectDB = async () => {
       },
       max: 20,
       idleTimeoutMillis: 30000,
-      connectionTimeoutMillis: 10000,
+      connectionTimeoutMillis: 30000,
     });
 
     pool.on("error", (err) => {
       console.error("Unexpected error on idle PostgreSQL client:", err);
     });
 
-    const client = await pool.connect();
-    const res = await client.query("SELECT current_database(), current_user, now() as current_time");
-    client.release();
+    let res;
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      let client;
+      try {
+        client = await pool.connect();
+        res = await client.query("SELECT current_database(), current_user, now() as current_time");
+        client.release();
+        break;
+      } catch (error) {
+        client?.release(true);
+        if (!isRetryableConnectionError(error) || attempt === 3) {
+          throw error;
+        }
+        console.warn(`PostgreSQL connection attempt ${attempt} failed; retrying in 2 seconds.`);
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+      }
+    }
 
     console.log(`\n☘️  PostgreSQL Connected successfully!`);
     console.log(`   Database : ${res.rows[0].current_database}`);

@@ -1,9 +1,6 @@
 import { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
 import {
-  FACTORY_DEPARTMENTS,
-  FACTORY_SHIFTS,
   normalizeDepartmentCode,
-  normalizeShiftCode,
   validateShiftTimings,
   getDepartmentName,
   generateDepartmentCode,

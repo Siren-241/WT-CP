@@ -94,9 +94,6 @@ export default function SystemSettingsPage() {
       <div className="settings-header">
         <div>
           <h1 className="page-title">System Settings & Mobile Killswitch</h1>
-          <p className="page-subtitle">
-            Configure master attendance authorization policies and geofence radius boundaries
-          </p>
         </div>
 
         <button

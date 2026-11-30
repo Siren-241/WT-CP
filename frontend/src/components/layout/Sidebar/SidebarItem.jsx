@@ -141,7 +141,6 @@ export default function SidebarItem({ item, collapsed }) {
                 cn('sidebar-submenu__item', isActive && 'sidebar-submenu__item--active')
               }
             >
-			  {/* <span className="sidebar-submenu__bullet" /> */}
               <span className="sidebar-submenu__label">{child.label}</span>
             </NavLink>
           ))}

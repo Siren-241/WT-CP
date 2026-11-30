@@ -24,9 +24,7 @@ import {
   FileSpreadsheet,
   Building2,
   ExternalLink,
-  UserPlus,
   Search,
-  Sparkles,
   CheckCircle2,
   AlertTriangle,
   Edit,
@@ -325,37 +323,6 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* ── Quick Actions Toolbar ── */}
-        <div className="dashboard__actions-toolbar">
-          <div className="dashboard__toolbar-label">
-            <Sparkles size={16} className="text-indigo" />
-            <span>Quick Actions:</span>
-          </div>
-          <div className="dashboard__toolbar-buttons">
-            <button
-              id="quick-add-employee-btn"
-              className="btn btn--primary"
-              onClick={() => setIsAddModalOpen(true)}
-            >
-              <UserPlus size={16} /> Add Employee
-            </button>
-            <button
-              id="quick-assign-shift-btn"
-              className="btn btn--secondary"
-              onClick={() => navigate(ROUTES.HR.SHIFTS)}
-            >
-              <Clock size={16} /> Assign Shift
-            </button>
-            <button
-              id="quick-export-report-btn"
-              className="btn btn--secondary"
-              onClick={() => navigate(ROUTES.HR.EXPORT)}
-            >
-              <FileSpreadsheet size={16} /> Export Report
-            </button>
-          </div>
-        </div>
-
         {/* ── Top KPI Metrics Section: 4-Column Responsive Grid ── */}
         <div className="dashboard__kpi-grid">
           {/* 1. Total Workforce Count */}
@@ -367,7 +334,6 @@ export default function DashboardPage() {
             trendUp={true}
             variant="primary"
             badge={<Badge variant="primary">Active Registry</Badge>}
-            subtitle="Registered plant workers"
             onClick={() => navigate(ROUTES.HR.EMPLOYEES)}
           />
 
@@ -380,7 +346,6 @@ export default function DashboardPage() {
             trendUp={presentCount > 0}
             variant="success"
             badge={<Badge variant={presentCount > 0 ? "success" : "neutral"}>{presentRate}% Rate</Badge>}
-            subtitle={`${totalEmployees - presentCount} absent / off-duty`}
           />
 
           {/* 3. Late / Absent Count */}
@@ -392,7 +357,6 @@ export default function DashboardPage() {
             trendUp={false}
             variant="warning"
             badge={<Badge variant="warning">{lateCount} Late · {absentOnly} Absent</Badge>}
-            subtitle="Real-time shift tracking"
           />
 
           {/* 4. Active Shifts Running */}
@@ -404,7 +368,6 @@ export default function DashboardPage() {
             trendUp={true}
             variant="primary"
             badge={<Badge variant="info">Shifts</Badge>}
-            subtitle={shifts.map((s) => s.name || s.title || s.shift_name).join(', ') || 'No active shifts'}
             onClick={() => navigate(ROUTES.HR.SHIFTS)}
           />
         </div>

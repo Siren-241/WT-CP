@@ -86,7 +86,7 @@
   white-space: nowrap;
 }
 
-/* Icon Buttons (Theme toggle, Notifications) */
+/* Theme Toggle */
 .navbar__icon-btn {
   position: relative;
   display: flex;
@@ -105,23 +105,6 @@
   color: var(--color-text-primary);
   border-color: var(--color-border-hover);
   background: var(--color-surface-hover);
-}
-
-.navbar__notif-badge {
-  position: absolute;
-  top: -3px;
-  right: -3px;
-  width: 16px;
-  height: 16px;
-  background: var(--color-primary);
-  color: white;
-  font-size: 10px;
-  font-weight: bold;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 2px solid var(--color-surface);
 }
 
 /* User Menu Wrapper */

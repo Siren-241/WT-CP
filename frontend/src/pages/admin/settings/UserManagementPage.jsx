@@ -296,7 +296,6 @@ export default function UserManagementPage() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--space-4)' }}>
         <div>
           <h1 className="page-title">User & Role Management</h1>
-          <p className="page-subtitle">Manage administrative privileges and authenticated portal accounts</p>
         </div>
         <button
           id="add-hr-admin-btn"

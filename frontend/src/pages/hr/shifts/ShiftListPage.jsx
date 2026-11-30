@@ -37,7 +37,6 @@ export default function ShiftListPage() {
     updateShiftTiming,
     deleteShift,
     assignEmployeesToShift,
-    reassignEmployeeShift,
   } = useAttendanceSystem();
 
   // Search & Filters for Roster Table
@@ -556,8 +555,9 @@ export default function ShiftListPage() {
               ) : (
                 filteredEmployees.map((emp) => {
                   const empDept = normalizeDepartmentCode(emp.department_code || emp.department);
+                  const empShift = emp.shift_id || emp.shiftId;
                   const shiftObj = shifts.find(
-                    (s) => s.id === (emp.shift_id || emp.shiftId) || s.shift_code === (emp.shift_id || emp.shiftId) || s.name === (emp.shift_id || emp.shiftId)
+                    (s) => s.id === empShift || s.shift_code === empShift || s.name === empShift
                   );
 
                   return (

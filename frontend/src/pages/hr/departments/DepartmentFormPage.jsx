@@ -65,7 +65,6 @@ export default function DepartmentFormPage() {
     <div className="animate-fade-in">
       <div className="page-header">
         <h1 className="page-title">Edit Department Details</h1>
-        <p className="page-subtitle">Configure department management and floor location</p>
       </div>
       <Card padding={false}>
         <Card.Header><h3>{form.name}</h3></Card.Header>

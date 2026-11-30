@@ -242,9 +242,6 @@ export default function AttendanceReportsPage() {
       <header className="attendance-reports__header">
         <div>
           <h1 className="page-title">Attendance, Leave & Holidays</h1>
-          <p className="page-subtitle">
-            Live floor status, filtered attendance records, and HR calendar actions.
-          </p>
         </div>
         <button
           className="btn btn--primary"
@@ -295,7 +292,6 @@ export default function AttendanceReportsPage() {
         <div className="attendance-reports__section-heading">
           <div>
             <h2 id="manual-attendance-heading">Mark employee attendance</h2>
-            <p>HR/Admin entries are saved in the attendance_sessions database table.</p>
           </div>
         </div>
         <form className="attendance-reports__manual-form" onSubmit={submitAttendance}>
@@ -394,7 +390,6 @@ export default function AttendanceReportsPage() {
         <div className="attendance-reports__section-heading">
           <div>
             <h2 id="records-heading">Attendance records</h2>
-            <p>JSON results are paginated; CSV exports all records matching these filters.</p>
           </div>
         </div>
         <form className="attendance-reports__filters" onSubmit={applyFilters}>
@@ -479,7 +474,6 @@ export default function AttendanceReportsPage() {
           <div className="attendance-reports__section-heading">
             <div>
               <h2><CalendarDays size={18} /> Factory holidays</h2>
-              <p>Register factory-wide holidays and review the schedule.</p>
             </div>
           </div>
           <form className="attendance-reports__stacked-form" onSubmit={submitHoliday}>
@@ -529,7 +523,6 @@ export default function AttendanceReportsPage() {
           <div className="attendance-reports__section-heading">
             <div>
               <h2>Record employee leave</h2>
-              <p>Approved leave dates are stored against the employee record.</p>
             </div>
           </div>
           <form className="attendance-reports__stacked-form" onSubmit={submitLeave}>

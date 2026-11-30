@@ -12,7 +12,7 @@ import Avatar from '@components/common/Avatar';
 import Badge from '@components/common/Badge';
 import FormActions from '@components/forms/FormActions';
 import { normalizeShiftCode, normalizeDepartmentCode, getDepartmentName } from '@config/factoryConfig';
-import { Search, Building2, Filter, Users, Clock, CheckSquare, Square } from 'lucide-react';
+import { Search, Building2, Clock, CheckSquare, Square } from 'lucide-react';
 import './ShiftAssignPage.css';
 
 export default function ShiftAssignPage() {
@@ -126,9 +126,6 @@ export default function ShiftAssignPage() {
       <div className="page-header">
         <div>
           <h1 className="page-title">Assign Employees to Shift</h1>
-          <p className="page-subtitle">
-            {shift?.name} ({shift?.startTime} – {shift?.endTime}) · <strong>{selected.size}</strong> total employee(s) assigned
-          </p>
         </div>
       </div>
 

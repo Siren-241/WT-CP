@@ -76,7 +76,6 @@ export default function EmployeeEditPage() {
       <div className="page-header">
         <div>
           <h1 className="page-title">Edit Employee</h1>
-          <p className="page-subtitle">Update details for {form?.name}.</p>
         </div>
       </div>
       <Card padding={false}>

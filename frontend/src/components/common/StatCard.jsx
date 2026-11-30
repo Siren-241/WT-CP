@@ -17,7 +17,6 @@ export default function StatCard({
   trendUp,
   variant = 'primary',
   badge,
-  subtitle,
   onClick,
 }) {
   return (
@@ -36,14 +35,11 @@ export default function StatCard({
         <div className="stat-card__val-row">
           <p className="stat-card__value">{value ?? '—'}</p>
         </div>
-        {(trend || subtitle) && (
+        {trend && (
           <div className="stat-card__footer-row">
-            {trend && (
-              <p className={cn('stat-card__trend', trendUp ? 'stat-card__trend--up' : 'stat-card__trend--down')}>
-                {trendUp ? '↑' : '↓'} {trend}
-              </p>
-            )}
-            {subtitle && <p className="stat-card__subtitle">{subtitle}</p>}
+            <p className={cn('stat-card__trend', trendUp ? 'stat-card__trend--up' : 'stat-card__trend--down')}>
+              {trendUp ? '↑' : '↓'} {trend}
+            </p>
           </div>
         )}
       </div>

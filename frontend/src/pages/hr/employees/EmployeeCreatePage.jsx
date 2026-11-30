@@ -87,7 +87,6 @@ export default function EmployeeCreatePage() {
       <div className="page-header">
         <div>
           <h1 className="page-title">Add Employee</h1>
-          <p className="page-subtitle">Fill in the details to onboard a new employee.</p>
         </div>
       </div>
 

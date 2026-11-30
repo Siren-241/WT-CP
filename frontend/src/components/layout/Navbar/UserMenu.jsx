@@ -7,7 +7,7 @@ import { ROUTES } from '@router/routes';
 import authService from '@api/authService';
 import Avatar from '@components/common/Avatar';
 import Modal from '@components/feedback/Modal';
-import { LogOut, Sliders, Shield, ChevronDown, KeyRound, Lock, Eye, EyeOff } from 'lucide-react';
+import { LogOut, Sliders, Shield, ChevronDown, KeyRound, Lock } from 'lucide-react';
 import './UserMenu.css';
 
 export default function UserMenu({ user }) {

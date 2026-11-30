@@ -18,7 +18,7 @@ function formatEventType(eventType) {
 
 export default function AuditLogPage() {
   const { notify } = useNotification();
-  const { recentCheckins, employees, syncWithBackend } = useAttendanceSystem();
+  const { recentCheckins, employees } = useAttendanceSystem();
   const [search, setSearch] = useState('');
   const [actionFilter, setActionFilter] = useState('');
 
@@ -128,7 +128,6 @@ export default function AuditLogPage() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--space-4)' }}>
         <div>
           <h1 className="page-title">Security & Audit Logs</h1>
-          <p className="page-subtitle">Immutable timeline of authentication events, authorization changes, and administrative actions</p>
         </div>
         <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
           <button className="btn btn--secondary" onClick={handleRefresh}>

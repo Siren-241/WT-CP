@@ -152,9 +152,6 @@ export default function ExportPage() {
       <div className="export-page__header">
         <div>
           <h1 className="page-title">Attendance Reporting & Payroll Export</h1>
-          <p className="page-subtitle">
-            Audited worker punch logs, overtime calculations, and enterprise payroll CSV stream generator
-          </p>
         </div>
 
         <button

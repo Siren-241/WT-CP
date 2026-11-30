@@ -1,7 +1,7 @@
 import { useLocation } from 'react-router-dom';
 import { useAuth } from '@auth/useAuth';
 import { useTheme } from '@context/ThemeContext';
-import { Bell, Menu, Sun, Moon } from 'lucide-react';
+import { Menu, Sun, Moon } from 'lucide-react';
 import UserMenu from './UserMenu';
 import './Navbar.css';
 
@@ -58,17 +58,6 @@ export default function Navbar({ onMenuToggle }) {
           ) : (
             <Moon size={18} className="text-indigo-600" />
           )}
-        </button>
-
-        {/* Notification Bell */}
-        <button
-          className="navbar__icon-btn"
-          title="System Notifications"
-          aria-label="Notifications"
-          type="button"
-        >
-          <Bell size={18} />
-          <span className="navbar__notif-badge">3</span>
         </button>
 
         {/* User Profile */}

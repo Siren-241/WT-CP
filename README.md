@@ -15,7 +15,7 @@ A full-stack **HR & Factory Attendance Management Portal** for managing employee
 ## Project Structure
 
 ```text
-EDI-Sem-5/
+WT-CP/
 ├── README.md
 ├── backend/    # Express REST API & Supabase PostgreSQL integration
 └── frontend/   # React + Vite web dashboard

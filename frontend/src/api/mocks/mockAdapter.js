@@ -196,7 +196,7 @@ export function mockAdapter(config) {
       return respond({ success: true, message: 'Logged out successfully' });
     }
 
-    if (method === 'POST' && path === '/auth/refresh') {
+    if (method === 'POST' && path === '/auth/refresh-token') {
       const refreshToken = body.refreshToken || '';
       const token = refreshToken.replace('refresh-', '') || 'refreshed-token';
       return respond({ accessToken: token, refreshToken });

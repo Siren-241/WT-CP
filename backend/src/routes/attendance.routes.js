@@ -1,8 +1,5 @@
 import { Router } from "express";
 import {
-  verifyFace,
-  recordPings,
-  checkOut,
   getRecentAttendance,
   recordManualAttendance,
   updateAttendanceSession,
@@ -13,7 +10,6 @@ import {
   getLiveAttendanceStatus,
 } from "../controllers/reporting.controller.js";
 import { verifyJWT, authorizeRoles } from "../middlewares/auth.middleware.js";
-import { upload } from "../middlewares/upload.middleware.js";
 import { USER_ROLES } from "../constant.js";
 
 const router = Router();
@@ -32,9 +28,6 @@ router.get(
   authorizeRoles(USER_ROLES.SUPER_ADMIN, USER_ROLES.HR_MANAGER),
   getAttendanceRecords
 );
-router.post("/verify-face", upload.single("image"), verifyFace);
-router.post("/ping", recordPings);
-router.post("/check-out", checkOut);
 router.post(
   "/leaves",
   authorizeRoles(USER_ROLES.SUPER_ADMIN, USER_ROLES.HR_MANAGER),

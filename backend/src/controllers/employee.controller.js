@@ -3,7 +3,6 @@ import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
 import { EmployeeModel } from "../models/employee.model.js";
 import { query } from "../db/index.js";
-import { extractBiometricVector, vectorToPgString } from "../utils/biometrics.js";
 
 /**
  * Format employee database record to API Contract response shape.
@@ -336,70 +335,6 @@ export const updateEmployee = asyncHandler(async (req, res) => {
 
   return res.status(200).json(
     new ApiResponse(200, null, "Employee profile updated successfully")
-  );
-});
-
-/**
- * @route   POST /api/v1/employees/:employeeCode/biometrics
- * @desc    Upload facial image, extract 128-d vector, and store in database
- * @access  Private (SUPER_ADMIN, HR_MANAGER)
- */
-export const uploadEmployeeBiometrics = asyncHandler(async (req, res) => {
-  const { employeeCode } = req.params;
-
-  // Verify employee exists
-  const employee = await EmployeeModel.findByCode(employeeCode);
-  if (!employee) {
-    throw new ApiError(404, `Employee with code '${employeeCode}' not found`);
-  }
-
-  // Validate uploaded image
-  if (!req.file) {
-    throw new ApiError(400, "Image file is required. Send as 'image' in multipart/form-data.");
-  }
-
-  // Extract 128-dimensional biometric vector from image buffer
-  const vector = extractBiometricVector(req.file.buffer);
-  const vectorString = vectorToPgString(vector);
-
-  // Store the vector embedding
-  const stored = await EmployeeModel.updateBiometrics(employeeCode, vectorString);
-
-  if (!stored) {
-    throw new ApiError(500, "Failed to store biometric vector");
-  }
-
-  return res.status(200).json(
-    new ApiResponse(200, null, "Biometric vector extracted and stored successfully")
-  );
-});
-
-/**
- * @route   DELETE /api/v1/employees/:employeeCode/biometrics
- * @desc    Delete stored biometric vector data for an employee
- * @access  Private (SUPER_ADMIN, HR_MANAGER)
- */
-export const deleteEmployeeBiometrics = asyncHandler(async (req, res) => {
-  const { employeeCode } = req.params;
-
-  // Verify employee exists
-  const employee = await EmployeeModel.findByCode(employeeCode);
-  if (!employee) {
-    throw new ApiError(404, `Employee with code '${employeeCode}' not found`);
-  }
-
-  if (!employee.has_biometric_data) {
-    throw new ApiError(400, "No biometric data exists for this employee");
-  }
-
-  const deleted = await EmployeeModel.deleteBiometrics(employeeCode);
-
-  if (!deleted) {
-    throw new ApiError(500, "Failed to delete biometric vector");
-  }
-
-  return res.status(200).json(
-    new ApiResponse(200, null, "Biometric vector deleted successfully")
   );
 });
 

@@ -44,7 +44,7 @@ const authService = {
   },
 
   /**
-   * POST /auth/refresh
+   * POST /auth/refresh-token
    * @param {string} refreshToken
    * @returns {{ accessToken, refreshToken }}
    */

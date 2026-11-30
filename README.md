@@ -1,6 +1,6 @@
 # Hr mangement portal
 
-A full-stack **HR & Factory Attendance Management Portal** built with a React + Vite frontend and a Node.js + Express + PostgreSQL backend. It provides role-based access control (RBAC), employee and biometric management, shift scheduling, department configuration, hardware terminal integration, live attendance monitoring, leave & holiday management, system settings, and CSV/PDF reporting.
+A full-stack **HR & Factory Attendance Management Portal** built with a React + Vite frontend and a Node.js + Express + PostgreSQL backend. It provides role-based access control (RBAC), employee management, shift scheduling, department configuration, live attendance monitoring, leave & holiday management, system settings, and CSV/PDF reporting.
 
 ---
 
@@ -20,8 +20,7 @@ A full-stack **HR & Factory Attendance Management Portal** built with a React + 
   - [Departments (`/api/v1/departments`)](#departments-apiv1departments)
   - [Shifts (`/api/v1/shifts`)](#shifts-apiv1shifts)
   - [System Settings (`/api/v1/settings`)](#system-settings-apiv1settings)
-  - [Employees & Biometrics (`/api/v1/employees`)](#employees--biometrics-apiv1employees)
-  - [Hardware Terminals (`/api/v1/hardware`)](#hardware-terminals-apiv1hardware)
+  - [Employees (`/api/v1/employees`)](#employees-apiv1employees)
   - [Attendance & Reporting (`/api/v1/attendance`)](#attendance--reporting-apiv1attendance)
   - [Calendar & Holidays (`/api/v1/calendar`)](#calendar--holidays-apiv1calendar)
   - [Data Export (`/api/v1/export`)](#data-export-apiv1export)
@@ -36,7 +35,6 @@ A full-stack **HR & Factory Attendance Management Portal** built with a React + 
 - **Runtime & Framework**: Node.js (ESM), Express (`^5.3.0`)
 - **Database**: PostgreSQL via `pg` (`^8.23.1`) connection pool
 - **Authentication & Security**: JSON Web Tokens (`jsonwebtoken` `^9.0.3`), `bcryptjs` (`^3.0.3`), `cookie-parser` (`^1.4.7`), `cors` (`^2.8.6`)
-- **File Uploads**: `multer` (`^2.5.0`) with in-memory storage (JPEG, PNG, WebP up to 5 MB)
 - **Configuration & Dev**: `dotenv` (`^18.0.8`), `nodemon` (`^3.1.14`)
 
 ### Frontend
@@ -61,14 +59,14 @@ EDI-Sem-5/
 │   ├── package.json
 │   └── src/
 │       ├── app.js                 # Express app, CORS, parsers, health check, route mounting
-│       ├── constant.js            # Roles, salary types, session sources, attendance/tracking states
+│       ├── constant.js            # Roles, salary types, session sources, attendance statuses
 │       ├── index.js               # Server entry point & DB connection bootstrap
 │       ├── controllers/           # Request handlers for all modules
 │       ├── db/                    # PostgreSQL pool, migrations, and seed scripts
-│       ├── middlewares/           # JWT auth, role guard, hardware token auth, multer upload, error handler
+│       ├── middlewares/           # JWT auth, role guard, error handler
 │       ├── models/                # Data-access classes (SQL queries & token/password helpers)
 │       ├── routes/                # Express routers mounted under /api/v1/*
-│       └── utils/                 # ApiError, ApiResponse, asyncHandler, attendance & biometric helpers
+│       └── utils/                 # ApiError, ApiResponse, asyncHandler, attendance helpers
 └── frontend/
     ├── .env.example
     ├── index.html
@@ -136,7 +134,6 @@ The frontend dev server runs on `http://localhost:3000` and proxies `/api` reque
 | `ACCESS_TOKEN_EXPIRY` | Access token lifetime | `1d` |
 | `REFRESH_TOKEN_SECRET` | JWT signing secret for refresh tokens | — |
 | `REFRESH_TOKEN_EXPIRY` | Refresh token lifetime | `10d` |
-| `HARDWARE_SECRET_TOKEN` | Secret required in `X-Hardware-Token` header for hardware endpoints | — |
 | `BOOTSTRAP_ADMIN_EMPLOYEE_CODE` | Initial `SUPER_ADMIN` employee code (for `db:bootstrap-admin`) | — |
 | `BOOTSTRAP_ADMIN_FIRST_NAME` | Initial admin first name | — |
 | `BOOTSTRAP_ADMIN_LAST_NAME` | Initial admin last name | — |
@@ -186,10 +183,8 @@ Protected endpoints require `Authorization: Bearer <ACCESS_TOKEN>` (or `token` c
 ### Authentication (`/api/v1/auth`)
 | Method | Endpoint | Access | Description |
 |---|---|---|---|
-| `POST` | `/api/v1/auth/register` | `SUPER_ADMIN`, `HR_MANAGER` | Register a new employee (only `SUPER_ADMIN` can create another `SUPER_ADMIN`) |
 | `POST` | `/api/v1/auth/login` | Public | Authenticate with employee code/email and password; returns JWT access & refresh tokens |
-| `POST` | `/api/v1/auth/refresh` | Public | Issue a new access token using a refresh token |
-| `POST` | `/api/v1/auth/refresh-token` | Public | Alias for `/refresh` |
+| `POST` | `/api/v1/auth/refresh-token` | Public | Issue a new access token using a refresh token |
 | `GET` | `/api/v1/auth/me` | Authenticated | Get current logged-in user profile with department and shift info |
 | `POST` | `/api/v1/auth/change-password` | Authenticated | Update current user's password |
 | `POST` | `/api/v1/auth/logout` | Authenticated | Clear authentication session |
@@ -219,7 +214,7 @@ Protected endpoints require `Authorization: Bearer <ACCESS_TOKEN>` (or `token` c
 | `GET` | `/api/v1/settings` | `SUPER_ADMIN` | Retrieve global system settings (geofence, Wi-Fi BSSIDs, IP subnets, thresholds) |
 | `PUT` | `/api/v1/settings` | `SUPER_ADMIN` | Update global system settings |
 
-### Employees & Biometrics (`/api/v1/employees`)
+### Employees (`/api/v1/employees`)
 | Method | Endpoint | Access | Description |
 |---|---|---|---|
 | `GET` | `/api/v1/employees` | Authenticated | List employees with pagination and filters (`departmentCode`, `isActive`, `hardwareAssigned`, etc.) |
@@ -227,15 +222,6 @@ Protected endpoints require `Authorization: Bearer <ACCESS_TOKEN>` (or `token` c
 | `GET` | `/api/v1/employees/:employeeCode` | Authenticated | Get employee profile by employee code |
 | `PUT` | `/api/v1/employees/:employeeCode` | `SUPER_ADMIN`, `HR_MANAGER` | Update employee profile |
 | `DELETE` | `/api/v1/employees/:employeeCode` | `SUPER_ADMIN`, `HR_MANAGER` | Delete/deactivate employee |
-| `POST` | `/api/v1/employees/:employeeCode/biometrics` | `SUPER_ADMIN`, `HR_MANAGER` | Upload face image (`image` multipart field, max 5 MB) and store biometric vector |
-| `DELETE` | `/api/v1/employees/:employeeCode/biometrics` | `SUPER_ADMIN`, `HR_MANAGER` | Delete stored biometric vector for an employee |
-
-### Hardware Terminals (`/api/v1/hardware`)
-All hardware routes require the `X-Hardware-Token` header matching `HARDWARE_SECRET_TOKEN`.
-| Method | Endpoint | Access | Description |
-|---|---|---|---|
-| `POST` | `/api/v1/hardware/biometric-punch` | Hardware Token | Record a hardware biometric punch-in or punch-out |
-| `POST` | `/api/v1/hardware/heartbeat` | Hardware Token | Record hardware device health/heartbeat |
 
 ### Attendance & Reporting (`/api/v1/attendance`)
 | Method | Endpoint | Access | Description |
@@ -243,9 +229,6 @@ All hardware routes require the `X-Hardware-Token` header matching `HARDWARE_SEC
 | `GET` | `/api/v1/attendance/recent` | Authenticated | Get recent attendance sessions |
 | `GET` | `/api/v1/attendance/live-status` | `SUPER_ADMIN`, `HR_MANAGER` | Get live attendance status across employees |
 | `GET` | `/api/v1/attendance/records` | `SUPER_ADMIN`, `HR_MANAGER` | Query attendance records (supports `format=csv` export) |
-| `POST` | `/api/v1/attendance/verify-face` | Authenticated | Face verification check-in (`image` multipart field) |
-| `POST` | `/api/v1/attendance/ping` | Authenticated | Submit high-frequency tracking pings (IP, Wi-Fi BSSID, GPS coordinates, tracking state) |
-| `POST` | `/api/v1/attendance/check-out` | Authenticated | Check out of an active attendance session |
 | `POST` | `/api/v1/attendance/leaves` | `SUPER_ADMIN`, `HR_MANAGER` | Create an employee leave record (`SICK`, `ANNUAL`, `CASUAL`, `UNPAID`) |
 | `POST` | `/api/v1/attendance/manual` | `SUPER_ADMIN`, `HR_MANAGER` | Manually record an attendance session |
 | `PUT` | `/api/v1/attendance/:sessionId` | `SUPER_ADMIN`, `HR_MANAGER` | Update an existing attendance session |
@@ -271,39 +254,33 @@ All hardware routes require the `X-Hardware-Token` header matching `HARDWARE_SEC
 - `SALARY_TYPES`: `MONTHLY`, `HOURLY`
 - `SESSION_SOURCES`: `WEB`, `MOBILE`, `HARDWARE`
 - `ATTENDANCE_STATUS`: `PRESENT`, `HALF_DAY`, `ABSENT`, `ON_LEAVE`, `IN_PROGRESS`, `REQUIRES_HR_REVIEW`
-- `TRACKING_STATES`: `WORKING`, `MOVING_AROUND`, `BOUNDARY_CASE`, `LEFT_WORK`
 - `COOKIE_OPTIONS`: `httpOnly`, `secure` (in production), `sameSite: "strict"`
 
 ### Controllers (`backend/src/controllers/`)
-- **`auth.controller.js`**: `registerUser`, `loginUser`, `refreshAccessToken`, `changeCurrentPassword`, `logoutUser`, `getCurrentUser`
+- **`auth.controller.js`**: `loginUser`, `refreshAccessToken`, `changeCurrentPassword`, `logoutUser`, `getCurrentUser`
 - **`department.controller.js`**: `createDepartment`, `getAllDepartments`, `getDepartmentByCode`, `updateDepartment`, `deleteDepartment`
 - **`shift.controller.js`**: `createShift`, `getAllShifts`, `getShiftById`, `updateShift`, `deleteShift`, `assignShiftEmployees`
 - **`settings.controller.js`**: `getSystemSettings`, `updateSystemSettings`
-- **`employee.controller.js`**: `createEmployee`, `getAllEmployees`, `getEmployeeByCode`, `updateEmployee`, `uploadEmployeeBiometrics`, `deleteEmployeeBiometrics`, `deleteEmployee`
-- **`hardware.controller.js`**: `recordBiometricPunch`, `recordHeartbeat`
-- **`attendance.controller.js`**: `verifyFace`, `recordPings`, `checkOut`, `getRecentAttendance`, `recordManualAttendance`, `updateAttendanceSession`
+- **`employee.controller.js`**: `createEmployee`, `getAllEmployees`, `getEmployeeByCode`, `updateEmployee`, `deleteEmployee`
+- **`attendance.controller.js`**: `getRecentAttendance`, `recordManualAttendance`, `updateAttendanceSession`
 - **`reporting.controller.js`**: `getLiveAttendanceStatus`, `getAttendanceRecords`, `listHolidays`, `createHoliday`, `createLeave`
 
 ### Models (`backend/src/models/`)
-- **`EmployeeModel`** (`employee.model.js`): `findByEmployeeCode`, `findByEmail`, `create`, `updatePassword`, `comparePassword`, `generateAccessToken`, `generateRefreshToken`, `verifyAccessToken`, `verifyRefreshToken`, `findAll`, `findByCode`, `update`, `updateBiometrics`, `deleteBiometrics`, `compareBiometrics`, `findBestBiometricMatch`
+- **`EmployeeModel`** (`employee.model.js`): `findByEmployeeCode`, `findByEmail`, `create`, `updatePassword`, `comparePassword`, `generateAccessToken`, `generateRefreshToken`, `verifyAccessToken`, `verifyRefreshToken`, `findAll`, `findByCode`, `update`
 - **`UserModel`** (`user.model.js`): `findByEmployeeCode`, `findByEmail`, `create`, `updatePassword`, `comparePassword`, `generateAccessToken`, `generateRefreshToken`, `verifyAccessToken`, `verifyRefreshToken`
 - **`DepartmentModel`** (`department.model.js`): `findByCode`, `findAll`, `create`, `update`, `countAssignedEmployees`, `delete`
 - **`ShiftModel`** (`shift.model.js`): `findById`, `findByName`, `findAll`, `create`, `update`, `countAssignedEmployees`, `delete`
 - **`SettingsModel`** (`settings.model.js`): `getSettings`, `updateSettings`
-- **`AttendanceModel`** (`attendance.model.js`): `findActiveSessionByEmployee`, `findOpenSessionWithinHours`, `findRecentPunchSession`, `createSession`, `updateSessionCheckOut`, `findById`, `insertPings`, `insertPingsWithState`
 
 ### Middlewares (`backend/src/middlewares/`)
 - **`auth.middleware.js`**: `verifyJWT` (validates Bearer token or cookie and loads active employee), `authorizeRoles(...roles)` (RBAC guard)
-- **`hardwareAuth.middleware.js`**: `verifyHardwareToken` (validates `X-Hardware-Token` header)
-- **`upload.middleware.js`**: `upload` (Multer memory storage, JPEG/PNG/WebP filter, 5 MB limit)
 - **`error.middleware.js`**: `errorHandler` (normalizes errors into standard JSON error responses)
 
 ### Utilities (`backend/src/utils/`)
 - **`ApiError.js`**: Custom error class (`ApiError`) with HTTP status code and error list
 - **`ApiResponse.js`**: Standardized response wrapper (`ApiResponse`)
 - **`asyncHandler.js`**: Express async route wrapper (`asyncHandler`)
-- **`attendance.js`**: `truncateEarlyArrival`, `calculateShiftAttendance`, `isIpAllowed`, `isWifiAllowed`, `calculateDistanceMeters`, `isWithinGeofence`
-- **`biometrics.js`**: `extractBiometricVector`, `vectorToPgString`, `calculateCosineSimilarity`
+- **`attendance.js`**: `calculateShiftAttendance`
 
 ---
 
@@ -327,7 +304,7 @@ Route guards (`GuestRoute`, `ProtectedRoute`, `RoleGuard`) enforce authenticatio
 - **`employeeService.js`**: `getEmployees`, `getEmployee`, `createEmployee`, `updateEmployee`, `deleteEmployee`
 - **`departmentService.js`**: `getDepartments`, `getDepartment`, `createDepartment`, `updateDepartment`, `deleteDepartment`
 - **`shiftService.js`**: `getShifts`, `getShift`, `createShift`, `assignShift`, `updateShift`, `deleteShift`
-- **`attendanceService.js`**: `getRecentAttendance`, `getLiveStatus`, `getRecords`, `exportRecordsCSV`, `createLeave`, `verifyFace`, `recordPing`, `checkOut`, `recordManual`, `updateSession`
+- **`attendanceService.js`**: `getRecentAttendance`, `getLiveStatus`, `getRecords`, `exportRecordsCSV`, `createLeave`, `recordManual`, `updateSession`
 - **`calendarService.js`**: `getHolidays`, `createHoliday`
 - **`exportService.js`**: `exportEmployeesCSV`, `exportEmployeesPDF`
 - **`settingsService.js`**: `getSettings`, `updateSettings`

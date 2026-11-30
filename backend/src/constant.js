@@ -27,17 +27,6 @@ export const ATTENDANCE_STATUS = Object.freeze({
   REQUIRES_HR_REVIEW: "REQUIRES_HR_REVIEW",
 });
 
-export const TRACKING_STATES = Object.freeze({
-  WORKING: "WORKING",
-  MOVING_AROUND: "MOVING_AROUND",
-  BOUNDARY_CASE: "BOUNDARY_CASE",
-  LEFT_WORK: "LEFT_WORK",
-});
-
-export const HARDWARE_CONFIG = Object.freeze({
-  SECRET_TOKEN: process.env.HARDWARE_SECRET_TOKEN,
-});
-
 export const COOKIE_OPTIONS = Object.freeze({
   httpOnly: true,
   secure: process.env.NODE_ENV === "production",

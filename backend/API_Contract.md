@@ -1,15 +1,10 @@
 # API Contract Specification
 
-This document defines the single source of truth for the Application Programming Interface (API). All endpoints use JSON for request and response payloads, except multipart file uploads. Passive voice and Simple Technical English are used throughout this specification.
+This document defines the single source of truth for the Application Programming Interface (API). All endpoints use JSON for request and response payloads. Passive voice and Simple Technical English are used throughout this specification.
 
 ---
 
 ## Pre-Deployment & Testing Notes
-
-> [!CAUTION]
-> **Pre-Deployment Security Notice — Unprotected Endpoints & Secrets**
-> - **Registration requires an authenticated HR Manager or Super Admin.** Use the one-time administrator bootstrap command for the first account.
-> - **Hardware Token Secret**: The hardware terminal endpoints (`/api/v1/hardware/*`) require `HARDWARE_SECRET_TOKEN` in the backend environment. There is no fallback token; requests return `503` until it is configured.
 
 > [!NOTE]
 > **Initial Administrator Setup**
@@ -45,42 +40,6 @@ Authentication is performed using employee credentials. A JSON Web Token (JWT) i
       "role": "SUPER_ADMIN"
     }
   }
-}
-```
-
-### `POST /api/v1/auth/register`
-
-* **Access**: Private (`HR_MANAGER`, `SUPER_ADMIN`); only a `SUPER_ADMIN` can create another `SUPER_ADMIN`
-* **Request Body:**
-```json
-{
-  "employeeCode": "EMP-HR-01",
-  "firstName": "Jane",
-  "lastName": "Smith",
-  "email": "jane.smith@factory.com",
-  "phone": "+919876543210",
-  "role": "HR_MANAGER",
-  "departmentCode": "DEPT-SYSADMIN",
-  "shiftId": "a1b2c3d4-e5f6-7a8b-9c0d-e1f2a3b4c5d6",
-  "baseSalary": 60000.00,
-  "salaryType": "MONTHLY",
-  "password": "YOUR_UNIQUE_PASSWORD_AT_LEAST_12_CHARACTERS"
-}
-```
-
-* **Response (201 Created):**
-```json
-{
-  "statusCode": 201,
-  "data": {
-    "employeeCode": "EMP-HR-01",
-    "firstName": "Jane",
-    "lastName": "Smith",
-    "email": "jane.smith@factory.com",
-    "role": "HR_MANAGER"
-  },
-  "message": "Employee registered successfully",
-  "success": true
 }
 ```
 
@@ -368,7 +327,7 @@ Global system settings are modified. Access is restricted to users with the `SUP
 
 ---
 
-## 3. Employee & Biometric Management Module
+## 3. Employee Management Module
 
 ### `POST /api/v1/employees`      HR Manager will handle
 
@@ -496,199 +455,9 @@ An employee profile is updated. Account deactivation (termination/resignation) i
 
 ```
 
-### `POST /api/v1/employees/:employeeCode/biometrics`        Account should be made by HR before biometric
-
-A facial image is uploaded. The 128-dimensional facial vector embedding is calculated on the server and stored in the database.
-
-* **Headers:** `Authorization: Bearer <TOKEN>`, `Content-Type: multipart/form-data`
-* **Form Data:** `image: <binary_file>`
-* **Response (200 OK):**
-
-```json
-{
-  "success": true,
-  "message": "Biometric vector extracted and stored successfully"
-}
-
-```
-
-### `DELETE /api/v1/employees/:employeeCode/biometrics`
-
-Stored biometric vector data for an employee is deleted.
-
-* **Headers:** `Authorization: Bearer <TOKEN>`
-* **Response (200 OK):**
-
-```json
-{
-  "success": true,
-  "message": "Biometric vector deleted successfully"
-}
-
-```
-
 ---
 
-## 4. Hardware Integration & Attendance Core
-
-### `POST /api/v1/hardware/biometric-punch`
-
-Biometric punch events from physical terminals or simulation software are received. Authentication is validated using a pre-shared hardware token.
-
-* **Headers:** `X-Hardware-Token: <SECRET_KEY>`
-* **Request Body:**
-
-```json
-{
-  "employeeCode": "EMP-9402",
-  "verificationType": "FACE",
-  "verified": true,
-  "eventType": "CHECK_IN",
-  "timestamp": "2026-10-07T08:00:00Z"
-}
-
-```
-
-* **Response (200 OK):**
-
-```json
-{
-  "success": true,
-  "message": "Punch recorded successfully",
-  "data": {
-    "sessionId": "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"
-  }
-}
-
-```
-
-* **Processing Rules:**
-* **Debouncing:** Identical punch events received within 5 minutes for the same `employeeCode` are ignored. A `200 OK` status is returned.
-* **Channel Collision:** Punch requests are rejected with a `409 Conflict` status if an active Web or Mobile session exists for the same `employeeCode`.
-* **Night Shift Handling:** Open sessions within the previous 14 hours are queried. Shifts spanning across midnight are matched correctly.
-* **Early Arrival Truncation:** Check-in timestamps recorded prior to the official shift start time are truncated. Calculations begin at the official shift start time.
-
-
-
-### `POST /api/v1/hardware/heartbeat`     Not yet researched , yet to decieded
-
-A heartbeat signal is transmitted from physical biometric hardware every 60 seconds to signal operational status.
-
-* **Headers:** `X-Hardware-Token: <SECRET_KEY>`
-* **Request Body:**
-
-```json
-{
-  "terminalId": "TERM-FL1-01",
-  "status": "ONLINE",
-  "timestamp": "2026-10-07T08:00:00Z"
-}
-
-```
-
-* **Response (200 OK):**
-
-```json
-{
-  "success": true
-}
-
-```
-
-### `POST /api/v1/attendance/verify-face`
-
-A Web Portal or Mobile App attendance session is initialized. A camera frame is verified against stored vector data.
-
-* **Headers:** `Authorization: Bearer <TOKEN>`, `Content-Type: multipart/form-data`
-* **Form Data:** `image: <binary_jpeg>`, `source: "WEB" | "MOBILE"`, `clientIp: "192.168.10.45"`, `wifiBssid: "00:14:22:01:23:45"`, `locationLat: 18.52041`, `locationLng: 73.85672`
-* **Response (200 OK):**
-
-```json
-{
-  "success": true,
-  "matched": true,
-  "confidenceScore": 0.94,
-  "data": {
-    "sessionId": "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
-    "checkInTime": "2026-10-07T08:30:12Z",
-    "status": "IN_PROGRESS"
-  }
-}
-
-```
-
-* **Processing Rule:** When a geofence is configured (`geofenceLatitude` and `geofenceLongitude` are set), `locationLat` and `locationLng` are required and the employee must be within `geofenceRadiusMeters` of the configured center. Missing/invalid coordinates return `400 Bad Request`; coordinates outside the radius return `403 Forbidden`. If no geofence is configured, this check is skipped.
-
-### `POST /api/v1/attendance/ping`
-
-Keep-alive pings (every 5-10 minutes) and cached offline pings are ingested. An array is strictly required. For live connections, an array of length 1 is sent. For offline recoveries, an array containing up to 50 cached pings is sent.
-
-* **Headers:** `Authorization: Bearer <TOKEN>`
-* **Request Body:**
-
-```json
-{
-  "sessionId": "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
-  "pings": [
-    {
-      "recordedAt": "2026-10-07T09:00:00Z",
-      "clientIp": "192.168.10.45",
-      "wifiBssid": "00:14:22:01:23:45",
-      "wifiSsid": "Factory_Industrial_Corp",
-      "locationLat": 18.52041,
-      "locationLng": 73.85672,
-      "state": "WORKING"
-    }
-  ]
-}
-
-```
-
-* **Response (200 OK):**
-
-```json
-{
-  "success": true,
-  "pingsProcessed": 1,
-  "sessionStatus": "IN_PROGRESS"
-}
-
-```
-
-* **Processing Rule:** Ping timestamps are validated against the server receipt time. Timestamps exceeding current server time are rejected with a `400 Bad Request` status.
-
-### `POST /api/v1/attendance/check-out`
-
-An active Web or Mobile session is manually terminated. Calculations for regular hours and overtime are executed.
-
-* **Headers:** `Authorization: Bearer <TOKEN>`
-* **Request Body:**
-
-```json
-{
-  "sessionId": "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"
-}
-
-```
-
-* **Response (200 OK):**
-
-```json
-{
-  "success": true,
-  "data": {
-    "checkOutTime": "2026-10-07T17:00:00Z",
-    "totalRegularMinutes": 480,
-    "totalOvertimeMinutes": 0,
-    "status": "PRESENT"
-  }
-}
-
-```
-
----
-
-## 5. HR Reporting & Leave Management Module
+## 4. HR Reporting & Leave Management Module
 
 ### `GET /api/v1/attendance/live-status`   
 
@@ -826,56 +595,100 @@ Leave dates are inclusive. The start date must be on or before the end date, the
 
 ---
 
-## 6. System Maintenance & Audit Module
+## 5. Attendance Session Management
 
-### `POST /api/v1/attendance/sessions/:id/override`    Important HR manually operates
+### `POST /api/v1/attendance/manual`
 
-An active or closed attendance session is manually updated by HR.
+An attendance session is created manually by HR or an administrator for a given employee and date.
 
+* **Access**: Private (`SUPER_ADMIN`, `HR_MANAGER`)
 * **Headers:** `Authorization: Bearer <TOKEN>`
 * **Request Body:**
 
 ```json
 {
+  "employeeCode": "EMP-001",
+  "date": "2026-10-07",
   "checkInTime": "2026-10-07T08:00:00Z",
   "checkOutTime": "2026-10-07T17:00:00Z",
-  "status": "PRESENT",
-  "reason": "Employee forgotten clock-out confirmed by supervisor"
+  "status": "PRESENT"
 }
-
 ```
 
-* **Response (200 OK):**
+* **Validation Rules:**
+  - `employeeCode` must reference an existing employee.
+  - `date` is optional and defaults to the current date. It must use the `YYYY-MM-DD` format.
+  - `checkInTime` is required.
+  - `checkOutTime` is optional and must not be earlier than `checkInTime`.
+  - `status` is optional and must be one of `PRESENT`, `HALF_DAY`, `ABSENT`, `ON_LEAVE`, `IN_PROGRESS`, or `REQUIRES_HR_REVIEW`.
+
+* **Response (201 Created):**
 
 ```json
 {
-  "success": true,
-  "message": "Session overridden successfully"
+  "statusCode": 201,
+  "data": {
+    "id": "7d1c2e3f-4a5b-6c7d-8e9f-0a1b2c3d4e5f",
+    "employee_code": "EMP-001",
+    "attendance_date": "2026-10-07",
+    "source": "WEB",
+    "check_in_time": "2026-10-07T08:00:00.000Z",
+    "check_out_time": "2026-10-07T17:00:00.000Z",
+    "total_regular_minutes": 480,
+    "total_overtime_minutes": 60,
+    "status": "PRESENT"
+  },
+  "message": "Attendance recorded successfully",
+  "success": true
 }
-
 ```
 
-* **Processing Rule:** An entry is generated in the audit ledger automatically. The `employeeCode` of the performing HR user is recorded.
+* **Processing Rule:** Regular minutes, overtime minutes, and status are calculated from the employee's assigned shift when `checkOutTime` is provided. Without `checkOutTime`, the session is stored with the `IN_PROGRESS` status.
 
-### `GET /api/v1/attendance/sessions/:id/audit-log`   HR & admin modify only
+### `PUT /api/v1/attendance/:sessionId`
 
-The modification audit trail for a specific attendance session is retrieved.
+An existing attendance session is updated by HR or an administrator.
 
+* **Access**: Private (`SUPER_ADMIN`, `HR_MANAGER`)
 * **Headers:** `Authorization: Bearer <TOKEN>`
+* **Path Parameter:** `sessionId` — the attendance session identifier
+* **Request Body:**
+
+```json
+{
+  "status": "PRESENT",
+  "checkInTime": "2026-10-07T08:00:00Z",
+  "checkOutTime": "2026-10-07T17:00:00Z",
+  "totalRegularMinutes": 480,
+  "totalOvertimeMinutes": 60
+}
+```
+
+* **Validation Rules:**
+  - `sessionId` must reference an existing attendance session.
+  - All body fields are optional, but at least one field must be provided.
+  - `status` must be one of `PRESENT`, `HALF_DAY`, `ABSENT`, `ON_LEAVE`, `IN_PROGRESS`, or `REQUIRES_HR_REVIEW`.
+  - `checkOutTime` must not be earlier than `checkInTime`.
+  - `totalRegularMinutes` and `totalOvertimeMinutes` must be non-negative integers.
+
 * **Response (200 OK):**
 
 ```json
 {
-  "success": true,
-  "data": [
-    {
-      "modifiedAt": "2026-10-08T09:15:00Z",
-      "modifiedByEmployeeCode": "EMP-001",
-      "reason": "Employee forgotten clock-out confirmed by supervisor",
-      "previousCheckOutTime": null,
-      "newCheckOutTime": "2026-10-07T17:00:00Z"
-    }
-  ]
+  "statusCode": 200,
+  "data": {
+    "id": "7d1c2e3f-4a5b-6c7d-8e9f-0a1b2c3d4e5f",
+    "employee_code": "EMP-001",
+    "attendance_date": "2026-10-07",
+    "check_in_time": "2026-10-07T08:00:00.000Z",
+    "check_out_time": "2026-10-07T17:00:00.000Z",
+    "total_regular_minutes": 480,
+    "total_overtime_minutes": 60,
+    "status": "PRESENT"
+  },
+  "message": "Attendance session updated successfully",
+  "success": true
 }
-
 ```
+
+* **Processing Rule:** When either timestamp changes, regular minutes, overtime minutes, and status are recalculated from the employee's assigned shift unless those totals are explicitly supplied in the request.

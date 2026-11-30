@@ -43,37 +43,6 @@ const attendanceService = {
   },
 
   /**
-   * POST /attendance/verify-face
-   * @param {FormData} formData
-   */
-  verifyFace: async (formData) => {
-    const response = await api.post('/attendance/verify-face', formData, {
-      headers: {
-        'Content-Type': 'multipart/form-data',
-      },
-    });
-    return response.data?.data ?? response.data;
-  },
-
-  /**
-   * POST /attendance/ping
-   * @param {Object} payload
-   */
-  recordPing: async (payload) => {
-    const response = await api.post('/attendance/ping', payload);
-    return response.data?.data ?? response.data;
-  },
-
-  /**
-   * POST /attendance/check-out
-   * @param {{ sessionId: string }} payload
-   */
-  checkOut: async (payload) => {
-    const response = await api.post('/attendance/check-out', payload);
-    return response.data?.data ?? response.data;
-  },
-
-  /**
    * POST /attendance/manual
    * @param {Object} payload { employeeCode, date, checkInTime, checkOutTime, status, source }
    */

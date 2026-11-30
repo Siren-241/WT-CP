@@ -2,8 +2,7 @@ import { asyncHandler } from "../utils/asyncHandler.js";
 import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
 import { EmployeeModel } from "../models/employee.model.js";
-import { COOKIE_OPTIONS, USER_ROLES } from "../constant.js";
-import { query } from "../db/index.js";
+import { COOKIE_OPTIONS } from "../constant.js";
 
 /**
  * Generate Access and Refresh Tokens for a user
@@ -19,129 +18,6 @@ const generateAccessAndRefreshTokens = async (employee) => {
     throw new ApiError(500, "Failed to generate authentication tokens");
   }
 };
-
-/**
- * @route   POST /api/v1/auth/register
- * @desc    Register a new employee
- * @access  Private (SUPER_ADMIN, HR_MANAGER)
- */
-export const registerUser = asyncHandler(async (req, res) => {
-  const {
-    employeeCode,
-    firstName,
-    lastName,
-    email,
-    phone,
-    role = "EMPLOYEE",
-    departmentCode,
-    shiftId,
-    baseSalary = 0.0,
-    salaryType = "MONTHLY",
-    password,
-  } = req.body;
-
-  // Validation
-  if (!employeeCode || !employeeCode.trim()) {
-    throw new ApiError(400, "employeeCode is required");
-  }
-  if (!firstName || !firstName.trim()) {
-    throw new ApiError(400, "firstName is required");
-  }
-  if (!lastName || !lastName.trim()) {
-    throw new ApiError(400, "lastName is required");
-  }
-  if (!password || password.length < 12) {
-    throw new ApiError(400, "password is required and must be at least 12 characters long");
-  }
-  const normalizedRole = String(role).toUpperCase();
-  if (!Object.values(USER_ROLES).includes(normalizedRole)) {
-    throw new ApiError(400, "role is not valid");
-  }
-  if (normalizedRole === USER_ROLES.SUPER_ADMIN && req.employee.role !== USER_ROLES.SUPER_ADMIN) {
-    throw new ApiError(403, "Only a SUPER_ADMIN can create another SUPER_ADMIN");
-  }
-
-  const existingEmployee = await EmployeeModel.findByEmployeeCode(employeeCode.trim());
-  if (existingEmployee) {
-    throw new ApiError(409, `Employee with code '${employeeCode}' already exists`);
-  }
-
-  // Check if email already exists
-  if (email && email.trim()) {
-    const existingEmail = await EmployeeModel.findByEmail(email.trim());
-    if (existingEmail) {
-      throw new ApiError(409, `Employee with email '${email}' already exists`);
-    }
-  }
-
-  // Determine or validate departmentCode
-  let finalDepartmentCode = departmentCode;
-  if (!finalDepartmentCode) {
-    const defaultDept = await query("SELECT department_code FROM departments LIMIT 1");
-    if (defaultDept.rows.length === 0) {
-      throw new ApiError(400, "No departments exist in system. Please create a department first.");
-    }
-    finalDepartmentCode = defaultDept.rows[0].department_code;
-  } else {
-    const deptCheck = await query(
-      "SELECT department_code FROM departments WHERE department_code = $1",
-      [finalDepartmentCode]
-    );
-    if (deptCheck.rows.length === 0) {
-      throw new ApiError(400, `Department '${finalDepartmentCode}' does not exist`);
-    }
-  }
-
-  // Determine or validate shiftId
-  let finalShiftId = shiftId;
-  if (!finalShiftId) {
-    const defaultShift = await query("SELECT id FROM shifts LIMIT 1");
-    if (defaultShift.rows.length === 0) {
-      throw new ApiError(400, "No shifts exist in system. Please configure a shift first.");
-    }
-    finalShiftId = defaultShift.rows[0].id;
-  } else {
-    const shiftCheck = await query("SELECT id FROM shifts WHERE id = $1", [finalShiftId]);
-    if (shiftCheck.rows.length === 0) {
-      throw new ApiError(400, `Shift with ID '${finalShiftId}' does not exist`);
-    }
-  }
-
-  // Create new employee
-  const createdEmployee = await EmployeeModel.create({
-    employeeCode: employeeCode.trim(),
-    firstName: firstName.trim(),
-    lastName: lastName.trim(),
-    email: email?.trim() || null,
-    phone: phone?.trim() || null,
-    role: normalizedRole,
-    departmentCode: finalDepartmentCode,
-    shiftId: finalShiftId,
-    baseSalary,
-    salaryType,
-    password,
-  });
-
-  return res.status(201).json(
-    new ApiResponse(
-      201,
-      {
-        employeeCode: createdEmployee.employee_code,
-        firstName: createdEmployee.first_name,
-        lastName: createdEmployee.last_name,
-        email: createdEmployee.email,
-        phone: createdEmployee.phone,
-        role: createdEmployee.role,
-        departmentCode: createdEmployee.department_code,
-        shiftId: createdEmployee.shift_id,
-        baseSalary: createdEmployee.base_salary,
-        salaryType: createdEmployee.salary_type,
-        isActive: createdEmployee.is_active,
-      },
-      "Employee registered successfully"
-    )
-  );
-});
 
 /**
  * @route   POST /api/v1/auth/login

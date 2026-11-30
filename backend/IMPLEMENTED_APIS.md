@@ -1,6 +1,6 @@
-# Implemented APIs Guide (Phase 1 to Phase 5)
+# Implemented APIs Guide (Phase 1 to Phase 4)
 
-Guide to the implemented endpoints for **Phase 1 (Authentication & Security)** through **Phase 5 (HR Reporting & Leave Management)**. The [API contract](./API_Contract.md) remains the detailed source of truth.
+Guide to the implemented endpoints for **Phase 1 (Authentication & Security)** through **Phase 4 (HR Reporting & Leave Management)**. The [API contract](./API_Contract.md) remains the detailed source of truth.
 
 ---
 
@@ -9,12 +9,11 @@ Guide to the implemented endpoints for **Phase 1 (Authentication & Security)** t
 - [Base Configuration & Setup](#base-configuration--setup)
 - [Phase 1: Authentication & Security Module](#phase-1-authentication--security-module)
   - [1. Health Check](#1-health-check)
-  - [2. Register Employee](#2-register-employee)
-  - [3. Login](#3-login)
-  - [4. Refresh Access Token](#4-refresh-access-token)
-  - [5. Get Current User Profile](#5-get-current-user-profile)
-  - [6. Change Password](#6-change-password)
-  - [7. Logout](#7-logout)
+  - [2. Login](#2-login)
+  - [3. Refresh Access Token](#3-refresh-access-token)
+  - [4. Get Current User Profile](#4-get-current-user-profile)
+  - [5. Change Password](#5-change-password)
+  - [6. Logout](#6-logout)
 - [Phase 2: Master Data & Configuration Module](#phase-2-master-data--configuration-module)
   - [Departments Module](#departments-module)
     - [1. Create Department](#1-create-department)
@@ -31,22 +30,12 @@ Guide to the implemented endpoints for **Phase 1 (Authentication & Security)** t
   - [System Settings Module](#system-settings-module)
     - [1. Get System Settings](#1-get-system-settings)
     - [2. Update System Settings](#2-update-system-settings)
-- [Phase 3: Employee & Biometric Management Module](#phase-3-employee--biometric-management-module)
+- [Phase 3: Employee Management Module](#phase-3-employee-management-module)
   - [1. Create Employee](#1-create-employee)
   - [2. Get All Employees](#2-get-all-employees)
   - [3. Get Employee Profile by Code](#3-get-employee-profile-by-code)
   - [4. Update Employee Profile](#4-update-employee-profile)
-  - [5. Upload Biometric Face Image](#5-upload-biometric-face-image)
-  - [6. Delete Biometric Data](#6-delete-biometric-data)
-- [Phase 4: Hardware Integration & Attendance Core Module](#phase-4-hardware-integration--attendance-core-module)
-  - [Hardware Endpoints](#hardware-endpoints)
-    - [1. Biometric Hardware Punch](#1-biometric-hardware-punch)
-    - [2. Hardware Heartbeat](#2-hardware-heartbeat)
-  - [Attendance Endpoints](#attendance-endpoints)
-    - [1. Face Verification Check-In](#1-face-verification-check-in)
-    - [2. High-Frequency Tracking Pings](#2-high-frequency-tracking-pings)
-    - [3. Attendance Check-Out](#3-attendance-check-out)
-- [Phase 5: HR Reporting & Leave Management](#phase-5-hr-reporting--leave-management)
+- [Phase 4: HR Reporting & Leave Management](#phase-4-hr-reporting--leave-management)
 
 ---
 
@@ -64,11 +53,6 @@ Guide to the implemented endpoints for **Phase 1 (Authentication & Security)** t
 * Copy `.env.example` to `.env` and set the `BOOTSTRAP_ADMIN_*` fields.
 * Run `npm run db:seed-master`, `npm run db:migrate`, and then `npm run db:bootstrap-admin` from the backend directory.
 * The bootstrap command creates one administrator only when one does not already exist. Never commit `.env`.
-
-### Pre-Deployment Security Notice
-> [!CAUTION]
-> - `POST /api/v1/auth/register` requires an authenticated `HR_MANAGER` or `SUPER_ADMIN`; only a `SUPER_ADMIN` can create another `SUPER_ADMIN`.
-> - Hardware endpoints require `HARDWARE_SECRET_TOKEN`; no fallback token is used.
 
 ---
 
@@ -98,59 +82,7 @@ Check whether the server and database are healthy.
 
 ---
 
-### 2. Register Employee
-Authenticated HR Managers and Super Admins can register employees. Only a Super Admin can create another Super Admin.
-
-* **Method**: `POST`
-* **URL**: `http://localhost:8000/api/v1/auth/register`
-* **Access**: Private (`HR_MANAGER`, `SUPER_ADMIN`); only `SUPER_ADMIN` can create another administrator
-* **Headers**:
-  ```http
-  Authorization: Bearer {{ACCESS_TOKEN}}
-  Content-Type: application/json
-  ```
-* **Request Body**:
-```json
-{
-  "employeeCode": "EMP-HR-01",
-  "firstName": "Jane",
-  "lastName": "Smith",
-  "email": "jane.smith@factory.com",
-  "phone": "+919876543210",
-  "role": "HR_MANAGER",
-  "departmentCode": "DEPT-SYSADMIN",
-  "shiftId": "a1b2c3d4-e5f6-7a8b-9c0d-e1f2a3b4c5d6",
-  "baseSalary": 60000.00,
-  "salaryType": "MONTHLY",
-  "password": "YOUR_UNIQUE_PASSWORD_AT_LEAST_12_CHARACTERS"
-}
-```
-
-#### Response (`201 Created`)
-```json
-{
-  "statusCode": 201,
-  "data": {
-    "employeeCode": "EMP-HR-01",
-    "firstName": "Jane",
-    "lastName": "Smith",
-    "email": "jane.smith@factory.com",
-    "phone": "+919876543210",
-    "role": "HR_MANAGER",
-    "departmentCode": "DEPT-SYSADMIN",
-    "shiftId": "a1b2c3d4-e5f6-7a8b-9c0d-e1f2a3b4c5d6",
-    "baseSalary": "60000.00",
-    "salaryType": "MONTHLY",
-    "isActive": true
-  },
-  "message": "Employee registered successfully",
-  "success": true
-}
-```
-
----
-
-### 3. Login
+### 2. Login
 Authenticate with employee code and password to receive JWT tokens.
 
 * **Method**: `POST`
@@ -189,7 +121,7 @@ Authenticate with employee code and password to receive JWT tokens.
 
 ---
 
-### 4. Refresh Access Token
+### 3. Refresh Access Token
 Issue a new access token using a valid refresh token.
 
 * **Method**: `POST`
@@ -220,7 +152,7 @@ Issue a new access token using a valid refresh token.
 
 ---
 
-### 5. Get Current User Profile
+### 4. Get Current User Profile
 Fetch profile details of the logged-in user.
 
 * **Method**: `GET`
@@ -255,7 +187,7 @@ Fetch profile details of the logged-in user.
 
 ---
 
-### 6. Change Password
+### 5. Change Password
 Change account password.
 
 * **Method**: `POST`
@@ -286,7 +218,7 @@ Change account password.
 
 ---
 
-### 7. Logout
+### 6. Logout
 Clear authentication session.
 
 * **Method**: `POST`
@@ -732,7 +664,7 @@ Modify global system parameters. Strictly restricted to `SUPER_ADMIN`.
 
 ---
 
-## Phase 3: Employee & Biometric Management Module
+## Phase 3: Employee Management Module
 
 ### 1. Create Employee
 Provision a new employee record with role, department, shift assignment, and credentials.
@@ -884,266 +816,7 @@ Update employee profile fields or deactivate an employee account (`isActive: fal
 
 ---
 
-### 5. Upload Biometric Face Image
-Upload a reference portrait image for facial biometric template extraction and storage in PostgreSQL vector format.
-
-* **Method**: `POST`
-* **URL**: `http://localhost:8000/api/v1/employees/EMP-9402/biometrics`
-* **Access**: Private (`SUPER_ADMIN`, `HR_MANAGER`)
-* **Headers**:
-  ```http
-  Authorization: Bearer <TOKEN>
-  Content-Type: multipart/form-data
-  ```
-* **Body**: `form-data` with key `image` (File: JPEG/PNG/WebP, max 5MB)
-
-#### Response (`200 OK`)
-```json
-{
-  "statusCode": 200,
-  "data": null,
-  "message": "Biometric vector extracted and stored successfully",
-  "success": true
-}
-```
-
----
-
-### 6. Delete Biometric Data
-Delete stored biometric template vector for an employee.
-
-* **Method**: `DELETE`
-* **URL**: `http://localhost:8000/api/v1/employees/EMP-9402/biometrics`
-* **Access**: Private (`SUPER_ADMIN`, `HR_MANAGER`)
-* **Headers**:
-  ```http
-  Authorization: Bearer <TOKEN>
-  ```
-
-#### Response (`200 OK`)
-```json
-{
-  "statusCode": 200,
-  "data": null,
-  "message": "Biometric vector deleted successfully",
-  "success": true
-}
-```
-
----
-
-## Phase 4: Hardware Integration & Attendance Core Module
-
-### Hardware Endpoints
-
-#### 1. Biometric Hardware Punch
-Receive hardware punch events from biometric terminals or terminal simulators. Enforces debouncing (5 min), channel collision rejection (`409 Conflict`), night shift matching (14 hr window), and early arrival truncation.
-
-* **Method**: `POST`
-* **URL**: `http://localhost:8000/api/v1/hardware/biometric-punch`
-* **Access**: Hardware Terminal (Requires `X-Hardware-Token`)
-* **Headers**:
-  ```http
-  X-Hardware-Token: {{HARDWARE_SECRET_TOKEN}}
-  Content-Type: application/json
-  ```
-* **Request Body (Check-in)**:
-```json
-{
-  "employeeCode": "EMP-9402",
-  "verificationType": "FACE",
-  "verified": true,
-  "eventType": "CHECK_IN",
-  "timestamp": "2026-10-07T08:00:00Z"
-}
-```
-
-##### Response (`200 OK`)
-```json
-{
-  "statusCode": 200,
-  "data": {
-    "sessionId": "bc12328e-9ed2-4ab3-9591-09e6ddcff61c"
-  },
-  "message": "Punch recorded successfully",
-  "success": true
-}
-```
-
-* **Request Body (Check-out)**:
-```json
-{
-  "employeeCode": "EMP-9402",
-  "verificationType": "FACE",
-  "verified": true,
-  "eventType": "CHECK_OUT",
-  "timestamp": "2026-10-07T17:00:00Z"
-}
-```
-
-##### Response (`200 OK`)
-```json
-{
-  "statusCode": 200,
-  "data": {
-    "sessionId": "bc12328e-9ed2-4ab3-9591-09e6ddcff61c"
-  },
-  "message": "Punch recorded successfully",
-  "success": true
-}
-```
-
----
-
-#### 2. Hardware Heartbeat
-Periodic operational heartbeat signal transmitted from physical terminals.
-
-* **Method**: `POST`
-* **URL**: `http://localhost:8000/api/v1/hardware/heartbeat`
-* **Access**: Hardware Terminal (Requires `X-Hardware-Token`)
-* **Headers**:
-  ```http
-  X-Hardware-Token: {{HARDWARE_SECRET_TOKEN}}
-  Content-Type: application/json
-  ```
-* **Request Body**:
-```json
-{
-  "terminalId": "TERM-FL1-01",
-  "status": "ONLINE",
-  "timestamp": "2026-10-07T08:00:00Z"
-}
-```
-
-##### Response (`200 OK`)
-```json
-{
-  "success": true
-}
-```
-
----
-
-### Attendance Endpoints
-
-#### 1. Face Verification Check-In
-Initialize a Web Portal or Mobile App attendance session by verifying camera face frame against the stored vector embedding. Enforces company policy, network subnet/Wi-Fi checks, geofence location validation, and early arrival truncation.
-
-* **Method**: `POST`
-* **URL**: `http://localhost:8000/api/v1/attendance/verify-face`
-* **Access**: Private (Authenticated Employee)
-* **Headers**:
-  ```http
-  Authorization: Bearer <TOKEN>
-  Content-Type: multipart/form-data
-  ```
-* **Form Data**:
-  - `image`: Camera frame binary (JPEG/PNG/WebP)
-  - `source`: `"WEB"` or `"MOBILE"`
-  - `clientIp`: `"192.168.10.45"` (optional)
-  - `wifiBssid`: `"00:14:22:01:23:45"` (optional)
-  - `locationLat`: `18.52041` (required when a geofence is configured)
-  - `locationLng`: `73.85672` (required when a geofence is configured)
-
-> **Geofence Rule**: If `geofenceLatitude` and `geofenceLongitude` are configured, the employee's `locationLat`/`locationLng` must be within `geofenceRadiusMeters` (default `150`). Missing or invalid coordinates return `400 Bad Request`; coordinates outside the radius return `403 Forbidden`. If no geofence is configured, the check is skipped.
-
-##### Response (`200 OK`)
-```json
-{
-  "statusCode": 200,
-  "data": {
-    "sessionId": "a1e53f76-be3e-47cf-bfb0-1cb108fab564",
-    "checkInTime": "2026-10-25T09:00:00.000Z",
-    "status": "IN_PROGRESS"
-  },
-  "message": "Attendance session initialized successfully",
-  "success": true,
-  "matched": true,
-  "confidenceScore": 0.94
-}
-```
-
----
-
-#### 2. High-Frequency Tracking Pings
-Ingest live keep-alive pings (array of 1) or cached offline recovery pings (array up to 50). Future timestamps are strictly rejected (`400 Bad Request`).
-
-* **Method**: `POST`
-* **URL**: `http://localhost:8000/api/v1/attendance/ping`
-* **Access**: Private (Session Owner Employee)
-* **Headers**:
-  ```http
-  Authorization: Bearer <TOKEN>
-  Content-Type: application/json
-  ```
-* **Request Body**:
-```json
-{
-  "sessionId": "a1e53f76-be3e-47cf-bfb0-1cb108fab564",
-  "pings": [
-    {
-      "recordedAt": "2026-10-25T09:15:00Z",
-      "clientIp": "192.168.10.45",
-      "wifiBssid": "00:14:22:01:23:45",
-      "wifiSsid": "Factory_Industrial_Corp",
-      "locationLat": 18.52041,
-      "locationLng": 73.85672,
-      "state": "WORKING"
-    }
-  ]
-}
-```
-
-##### Response (`200 OK`)
-```json
-{
-  "statusCode": 200,
-  "data": null,
-  "message": "Pings processed successfully",
-  "success": true,
-  "pingsProcessed": 1,
-  "sessionStatus": "IN_PROGRESS"
-}
-```
-
----
-
-#### 3. Attendance Check-Out
-Manually terminate active Web or Mobile attendance session. Executes automatic regular hours and overtime calculation according to employee shift parameters.
-
-* **Method**: `POST`
-* **URL**: `http://localhost:8000/api/v1/attendance/check-out`
-* **Access**: Private (Session Owner Employee)
-* **Headers**:
-  ```http
-  Authorization: Bearer <TOKEN>
-  Content-Type: application/json
-  ```
-* **Request Body**:
-```json
-{
-  "sessionId": "a1e53f76-be3e-47cf-bfb0-1cb108fab564"
-}
-```
-
-##### Response (`200 OK`)
-```json
-{
-  "statusCode": 200,
-  "data": {
-    "checkOutTime": "2026-10-25T17:00:00.000Z",
-    "totalRegularMinutes": 480,
-    "totalOvertimeMinutes": 0,
-    "status": "PRESENT"
-  },
-  "message": "Check-out recorded successfully",
-  "success": true
-}
-```
-
----
-
-## Phase 5: HR Reporting & Leave Management
+## Phase 4: HR Reporting & Leave Management
 
 These endpoints require an authenticated `HR_MANAGER` or `SUPER_ADMIN`. JSON attendance records are paginated (`page`, `limit`, maximum `limit` 100). A CSV request exports every row matching the filters, without pagination.
 

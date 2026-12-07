@@ -691,120 +691,96 @@ An active Web or Mobile session is manually terminated. Calculations for regular
 
 ```
 
+## Windows Hello Attendance Terminal
+
+The standalone `/attendance/terminal` page identifies employees through discoverable WebAuthn credentials; it does not ask the employee to select an identity. HR enrolls employees first at `/hr/passkeys`. The terminal endpoints are public because the authenticator assertion is the identity proof; registration and enrollment-status endpoints require an authenticated `HR_MANAGER` or `SUPER_ADMIN` token.
+
+WebAuthn stores the credential ID, public key, user handle, and authenticator metadata. It never stores fingerprint images or templates. Windows Hello may use the configured biometric or device PIN as its user-verification method.
+
+### `GET /api/v1/webauthn/enrollments`
+
+Returns active employees and their passkey enrollment status. Requires an HR/Admin bearer token.
+
+### `POST /api/v1/webauthn/registration/options`
+
+Creates short-lived registration options for one active employee. Requires an HR/Admin bearer token.
+
+* **Request Body:**
+
+```json
+{
+  "employeeCode": "EMP-9402"
+}
+```
+
+* **Response data:** `{ "challengeId": "<uuid>", "options": { "...": "WebAuthn creation options" } }`
+* The employee must be present to verify with Windows Hello. An employee can have one enrolled passkey.
+
+### `POST /api/v1/webauthn/registration/verify`
+
+Verifies the browser's registration response and saves the credential. Requires an HR/Admin bearer token.
+
+* **Request Body:** `{ "challengeId": "<uuid>", "response": { "...": "WebAuthn registration response" } }`
+* **Response:** `201 Created` after successful origin, RP ID, challenge, and user-verification checks.
+
+### `POST /api/v1/webauthn/authentication/options`
+
+Creates discoverable-credential options for the public attendance terminal. No employee code or bearer token is supplied.
+
+### `POST /api/v1/webauthn/authentication/verify`
+
+Verifies a Windows Hello assertion, identifies the employee from the enrolled credential, and records the next check-in or check-out punch. Each challenge expires after five minutes and can be used once. An open Web or Mobile session is rejected with `409 Conflict`.
+
+* **Request Body:** `{ "challengeId": "<uuid>", "response": { "...": "WebAuthn authentication response" } }`
+* **Response data:** Includes the employee, `action` (`CHECK_IN` or `CHECK_OUT`), and updated attendance session.
+* **Configuration:** Localhost uses `WEBAUTHN_RP_ID=localhost` and `WEBAUTHN_ORIGIN=http://localhost:3000`. Production requires HTTPS and an explicitly configured origin and matching RP ID.
+
 ---
 
 ## 5. HR Reporting & Leave Management Module
 
-### `GET /api/v1/attendance/live-status`   
+These endpoints require an authenticated `HR_MANAGER` or `SUPER_ADMIN` token.
 
-Real-time attendance state across factory floors is retrieved.
+### `GET /api/v1/attendance/live-status`
 
-* **Headers:** `Authorization: Bearer <TOKEN>`
-* **Response (200 OK):**
+Returns the count of active employees with an open attendance session today, plus counts by department.
 
-```json
-{
-  "success": true,
-  "data": {
-    "totalActiveEmployees": 142,
-    "departments": [
-      {
-        "departmentCode": "DEPT-ASSM",
-        "activeCount": 85
-      }
-    ]
-  }
-}
+### `GET /api/v1/attendance/records`
 
-```
+Returns attendance sessions with database-side filters and pagination.
 
-### `GET /api/v1/attendance/records`    pagination will be difficult be alert communicate with frontend developer   &  CSV format in pagination to apply or not? reserach
+* **Query Parameters:** `startDate`, `endDate` (`YYYY-MM-DD`), `departmentCode`, `employeeCode`, `page` (default `1`), `limit` (default `50`, max `100`), `format=json|csv`.
+* **JSON response:** `data` contains the current page; top-level `pagination` contains `totalRecords`, `currentPage`, and `totalPages`.
+* **CSV response:** `format=csv` or an exact `Accept: text/csv` request exports every row matching the filters. Pagination is intentionally not applied to CSV, so exporting from a paginated table does not omit records on other pages.
 
-Paginated daily attendance logs are retrieved. Filters for `departmentCode`, date range, and `employeeCode` are available. If the `Accept: text/csv` header or `?format=csv` query parameter is supplied, a structured CSV file is returned for download.
+### `GET /api/v1/calendar/holidays?year=2026&month=10`
 
-* **Headers:** `Authorization: Bearer <TOKEN>`
-* **Query Parameters:** `startDate=YYYY-MM-DD`, `endDate=YYYY-MM-DD`, `departmentCode=DEPT-ASSM`, `format=json|csv`
-* **Response (200 OK - JSON Format):**
+Returns calendar days for the requested month (or the full year when `month` is omitted):
 
-```json
-{
-  "success": true,
-  "pagination": {
-    "totalRecords": 7,
-    "currentPage": 1,
-    "totalPages": 7
-  },
-  "data": [
-    {
-      "sessionId": "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
-      "employeeCode": "EMP-9402",
-      "firstName": "Ramesh",
-      "lastName": "Patel",
-      "departmentCode": "DEPT-ASSM",
-      "attendanceDate": "2026-10-07",
-      "checkInTime": "2026-10-07T08:00:00Z",
-      "checkOutTime": "2026-10-07T17:00:00Z",
-      "totalRegularMinutes": 480,
-      "totalOvertimeMinutes": 0,
-      "status": "PRESENT"
-    }
-  ]
-}
+* Sundays are generated by the backend.
+* Nationwide Indian central gazetted holidays come from the [India holidays API](https://api.dharun.dev/docs/holidays); regional holidays can be added manually.
+* Factory holidays are read from the PostgreSQL `holidays` table.
 
-```
-
-### `GET /api/v1/calendar/holidays`    HR will handle 
-
-Public and factory-wide scheduled holidays are retrieved.
-
-* **Headers:** `Authorization: Bearer <TOKEN>`
-* **Response (200 OK):**
-
-```json
-{
-  "success": true,
-  "data": [
-    {
-      "id": "e3b0c442-98fc-1c14-9afb-f4c8996fb924",
-      "holidayDate": "2026-10-24",
-      "description": "Diwali"
-    }
-  ]
-}
-
-```
+Each item has `id`, `holidayDate`, `description`, `type` (`SUNDAY`, `NATIONAL`, or `MANUAL`), and `source`.
 
 ### `POST /api/v1/calendar/holidays`
 
-A factory-wide holiday is registered.
-
-* **Headers:** `Authorization: Bearer <TOKEN>`
-* **Request Body:**
+Creates a manual factory holiday. Duplicate dates return `409 Conflict`.
 
 ```json
 {
   "holidayDate": "2026-10-24",
   "description": "Diwali"
 }
-
 ```
 
-* **Response (201 Created):**
+### `GET /api/v1/attendance/leaves`
 
-```json
-{
-  "success": true,
-  "message": "Holiday registered successfully"
-}
+Returns leave records overlapping the optional `startDate` / `endDate` range. Supports optional `employeeCode`, `page`, and `limit` filters. The result is paginated with the same top-level `pagination` shape as attendance records.
 
-```
+### `POST /api/v1/attendance/leaves`
 
-### `POST /api/v1/attendance/leaves`  on Entry check date , change in table attendance session ,  Check two way communication 
-
-Approved employee leave records are registered to prevent automated absence marking.
-
-* **Headers:** `Authorization: Bearer <TOKEN>`
-* **Request Body:**
+Records employee leave (`SICK`, `ANNUAL`, `CASUAL`, or `UNPAID`). Invalid or reversed dates are rejected; overlapping leave for the same employee returns `409 Conflict`. Existing `ABSENT` attendance sessions for the employee and requested date range are changed to `ON_LEAVE` in the same transaction.
 
 ```json
 {
@@ -813,17 +789,6 @@ Approved employee leave records are registered to prevent automated absence mark
   "endDate": "2026-10-12",
   "leaveType": "SICK"
 }
-
-```
-
-* **Response (201 Created):**
-
-```json
-{
-  "success": true,
-  "message": "Leave recorded successfully"
-}
-
 ```
 
 ---

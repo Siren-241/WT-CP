@@ -10,6 +10,8 @@ const ROUTE_TITLES = {
   '/hr/employees':         'Employee Master Management',
   '/hr/departments':       'Department Master Registry',
   '/hr/shifts':            'Shift Management & Workforce Assignment',
+  '/attendance/terminal':  'Fingerprint Attendance Terminal',
+  '/hr/passkeys':          'Employee Windows Hello Enrollment',
   '/hr/export':            'Attendance Log & Payroll Export',
   '/admin/settings':       'System Settings & Mobile Killswitch',
   '/admin/users':          'Security & Role Management',

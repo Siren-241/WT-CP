@@ -1,334 +1,223 @@
-import { useState, useMemo } from 'react';
+import { useEffect, useState } from 'react';
+import { Download, Search } from 'lucide-react';
+import attendanceService from '@api/attendanceService';
 import { useAttendanceSystem } from '@context/AttendanceSystemContext';
-import { useNotification } from '@context/NotificationContext';
 import { downloadFile } from '@utils/downloadFile';
+import { parseApiError } from '@utils/errorHandler';
 import Card from '@components/common/Card';
 import Badge from '@components/common/Badge';
-import Avatar from '@components/common/Avatar';
 import TablePagination from '@components/tables/TablePagination';
-import {
-  Download,
-  Search,
-} from 'lucide-react';
 import './ExportPage.css';
 
+const EMPTY_PAGINATION = { totalRecords: 0, currentPage: 1, totalPages: 0 };
+
+function formatTime(value) {
+  if (!value) return '—';
+  return new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+function formatMinutes(value) {
+  const minutes = Number(value) || 0;
+  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
+
 export default function ExportPage() {
-  const { notify } = useNotification();
-  const { departments, employees, recentCheckins } = useAttendanceSystem();
-
-  // Filters
-  const [startDate, setStartDate] = useState('');
-  const [endDate, setEndDate] = useState('');
-  const [selectedDept, setSelectedDept] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
-  const [search, setSearch] = useState('');
-
-  // Pagination
+  const { departments } = useAttendanceSystem();
+  const [filters, setFilters] = useState({
+    startDate: '',
+    endDate: '',
+    departmentCode: '',
+    employeeCode: '',
+  });
+  const [appliedFilters, setAppliedFilters] = useState(filters);
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(10);
+  const [records, setRecords] = useState([]);
+  const [pagination, setPagination] = useState(EMPTY_PAGINATION);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [exporting, setExporting] = useState(false);
 
-  // Live Logs derived directly from database records
-  const realLogs = useMemo(() => {
-    if (recentCheckins && recentCheckins.length > 0) {
-      return recentCheckins.map((chk, idx) => ({
-        id: chk.id || `att-${idx}`,
-        date: new Date().toISOString().slice(0, 10),
-        employee_code: chk.employee_code,
-        name: chk.name,
-        department_code: chk.department_code,
-        shift: chk.shift || 'General',
-        clockIn: chk.time || '—',
-        clockOut: '—',
-        regHours: 8.0,
-        otHours: chk.isOvertime ? 1.5 : 0.0,
-        source: chk.source || 'Hardware RFID',
-        status: chk.status === 'ON_TIME' ? 'Present' : chk.status === 'LATE' ? 'Late' : 'Present',
-        salary_type: 'Hourly',
-        rate: 25.00,
-      }));
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError('');
+    attendanceService.getRecords({ ...appliedFilters, page, limit })
+      .then((result) => {
+        if (cancelled) return;
+        setRecords(result.data);
+        setPagination(result.pagination);
+      })
+      .catch((requestError) => {
+        if (!cancelled) {
+          setRecords([]);
+          setPagination(EMPTY_PAGINATION);
+          setError(parseApiError(requestError));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [appliedFilters, page, limit]);
+
+  function applyFilters(event) {
+    event.preventDefault();
+    setPage(1);
+    setAppliedFilters({ ...filters });
+  }
+
+  async function exportCsv() {
+    setExporting(true);
+    setError('');
+    try {
+      const csv = await attendanceService.exportRecordsCsv(appliedFilters);
+      downloadFile(csv, 'attendance-records.csv', 'text/csv');
+    } catch (requestError) {
+      setError(parseApiError(requestError));
+    } finally {
+      setExporting(false);
     }
-
-    return employees.map((emp, idx) => ({
-      id: emp.id || `emp-${idx}`,
-      date: new Date().toISOString().slice(0, 10),
-      employee_code: emp.employee_code,
-      name: emp.name,
-      department_code: emp.department_code,
-      shift: emp.shift_id || 'MORN',
-      clockIn: '—',
-      clockOut: '—',
-      regHours: 0.0,
-      otHours: 0.0,
-      source: 'Database Registry',
-      status: emp.status === 'ACTIVE' ? 'Registered' : 'Inactive',
-      salary_type: emp.salary_type || 'Monthly',
-      rate: Number(emp.base_salary || 0),
-    }));
-  }, [employees, recentCheckins]);
-
-  // Filter logs
-  const filteredLogs = useMemo(() => {
-    return realLogs.filter((log) => {
-      const q = search.toLowerCase();
-      const matchesSearch =
-        (log.name && log.name.toLowerCase().includes(q)) ||
-        (log.employee_code && log.employee_code.toLowerCase().includes(q)) ||
-        (log.department_code && log.department_code.toLowerCase().includes(q));
-
-      const matchesDept = selectedDept ? log.department_code === selectedDept : true;
-      const matchesStatus = statusFilter ? log.status === statusFilter : true;
-      const matchesDate =
-        (!startDate || log.date >= startDate) &&
-        (!endDate || log.date <= endDate);
-
-      return matchesSearch && matchesDept && matchesStatus && matchesDate;
-    });
-  }, [realLogs, search, selectedDept, statusFilter, startDate, endDate]);
-
-  const total = filteredLogs.length;
-  const totalPages = Math.ceil(total / limit) || 1;
-  const paginatedLogs = useMemo(() => {
-    const start = (page - 1) * limit;
-    return filteredLogs.slice(start, start + limit);
-  }, [filteredLogs, page, limit]);
-
-  // Enterprise Payroll CSV Export Trigger
-  const handleDownloadExport = () => {
-    const headers = [
-      'Record ID',
-      'Date',
-      'Employee Code',
-      'Full Name',
-      'Department Code',
-      'Shift Code',
-      'Clock In',
-      'Clock Out',
-      'Regular Hours',
-      'Overtime Hours',
-      'Total Hours',
-      'Salary Type',
-      'Rate ($)',
-      'Estimated Gross Pay ($)',
-      'Punch Terminal Source',
-      'Status',
-    ];
-
-    const rows = filteredLogs.map((l) => {
-      const totalHours = l.regHours + l.otHours;
-      const estPay =
-        l.salary_type === 'Hourly'
-          ? (l.regHours * l.rate + l.otHours * l.rate * 1.5).toFixed(2)
-          : ((l.rate / 160) * l.regHours + l.otHours * (l.rate / 160) * 1.5).toFixed(2);
-
-      return [
-        l.id,
-        l.date,
-        l.employee_code,
-        `"${l.name}"`,
-        l.department_code,
-        l.shift,
-        l.clockIn,
-        l.clockOut,
-        l.regHours,
-        l.otHours,
-        totalHours,
-        l.salary_type,
-        l.rate,
-        estPay,
-        `"${l.source}"`,
-        l.status,
-      ].join(',');
-    });
-
-    const csvContent = [headers.join(','), ...rows].join('\n');
-    const filename = `Factory_Attendance_Payroll_${startDate || 'start'}_to_${endDate || 'end'}_${Date.now()}.csv`;
-
-    downloadFile(csvContent, filename, 'text/csv');
-    notify.success(`Enterprise Payroll CSV exported (${filteredLogs.length} records).`);
-  };
+  }
 
   return (
     <div className="export-page animate-fade-in">
       <div className="export-page__header">
         <div>
-          <h1 className="page-title">Attendance Reporting & Payroll Export</h1>
+          <h1 className="page-title">Attendance Reporting &amp; Export</h1>
           <p className="page-subtitle">
-            Audited worker punch logs, overtime calculations, and enterprise payroll CSV stream generator
+            Search database attendance sessions and export all matching records.
           </p>
         </div>
-
         <button
+          type="button"
           className="btn btn--primary"
-          onClick={handleDownloadExport}
-          title="Download Payroll Export Stream"
+          onClick={exportCsv}
+          disabled={exporting}
+          title="CSV includes all rows matching the active filters, across every page"
         >
-          <Download size={16} /> Download Export (CSV)
+          <Download size={16} /> {exporting ? 'Preparing CSV…' : 'Export all matching CSV'}
         </button>
       </div>
 
-      {/* Filter Toolbar */}
-      <div className="export-filter-card">
-        <div className="export-filters-grid">
-          <div>
-            <label className="form-label">Search Worker / Code</label>
-            <div className="input-with-icon">
-              <Search size={14} className="input-icon" />
-              <input
-                type="text"
-                className="form-input has-icon"
-                placeholder="EMP-0101, worker name..."
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setPage(1);
-                }}
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="form-label">Department Code</label>
+      <Card className="export-filter-card">
+        <form className="export-filters-grid" onSubmit={applyFilters}>
+          <label className="form-field">
+            <span className="form-label">From date</span>
+            <input
+              type="date"
+              className="form-input font-mono"
+              value={filters.startDate}
+              onChange={(event) => setFilters({ ...filters, startDate: event.target.value })}
+            />
+          </label>
+          <label className="form-field">
+            <span className="form-label">To date</span>
+            <input
+              type="date"
+              className="form-input font-mono"
+              min={filters.startDate || undefined}
+              value={filters.endDate}
+              onChange={(event) => setFilters({ ...filters, endDate: event.target.value })}
+            />
+          </label>
+          <label className="form-field">
+            <span className="form-label">Department</span>
             <select
               className="form-input form-select"
-              value={selectedDept}
-              onChange={(e) => {
-                setSelectedDept(e.target.value);
-                setPage(1);
-              }}
+              value={filters.departmentCode}
+              onChange={(event) => setFilters({ ...filters, departmentCode: event.target.value })}
             >
-              <option value="">All Departments</option>
-              {departments.map((d) => (
-                <option key={d.id} value={d.department_code}>
-                  {d.department_code} — {d.name}
+              <option value="">All departments</option>
+              {departments.map((department) => (
+                <option key={department.department_code} value={department.department_code}>
+                  {department.name}
                 </option>
               ))}
             </select>
-          </div>
+          </label>
+          <label className="form-field">
+            <span className="form-label">Employee code</span>
+            <div className="input-with-icon">
+              <Search size={14} className="input-icon" />
+              <input
+                type="search"
+                className="form-input has-icon"
+                placeholder="e.g. EMP-9402"
+                value={filters.employeeCode}
+                onChange={(event) => setFilters({ ...filters, employeeCode: event.target.value })}
+              />
+            </div>
+          </label>
+          <button type="submit" className="btn btn--secondary">
+            Apply filters
+          </button>
+        </form>
+      </Card>
 
-          <div>
-            <label className="form-label">Attendance Status</label>
-            <select
-              className="form-input form-select"
-              value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value);
-                setPage(1);
-              }}
-            >
-              <option value="">All Statuses</option>
-              <option value="Present">Present Only</option>
-              <option value="Overtime">Active Overtime Only</option>
-              <option value="Late Grace">Late Grace Period</option>
-            </select>
-          </div>
+      {error && <p className="export-error" role="alert">{error}</p>}
 
-          <div>
-            <label className="form-label">From Date</label>
-            <input
-              type="date"
-              className="form-input font-mono"
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-            />
-          </div>
-
-          <div>
-            <label className="form-label">To Date</label>
-            <input
-              type="date"
-              className="form-input font-mono"
-              value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* Attendance Records Data Table */}
       <Card padding="none">
+        <div className="export-records-summary">
+          <strong>{pagination.totalRecords}</strong> matching attendance records
+          <span>CSV export includes every matching row, not only this page.</span>
+        </div>
         <div className="table-responsive">
           <table className="dt">
             <thead className="dt__head">
               <tr>
                 <th className="dt__th">Date</th>
-                <th className="dt__th">Employee Code</th>
-                <th className="dt__th">Worker Name</th>
+                <th className="dt__th">Employee</th>
                 <th className="dt__th">Department</th>
-                <th className="dt__th">Shift</th>
-                <th className="dt__th">In / Out</th>
-                <th className="dt__th">Reg / OT Hrs</th>
-                <th className="dt__th">Punch Source</th>
-                <th className="dt__th" style={{ textAlign: 'right' }}>Status</th>
+                <th className="dt__th">Check in</th>
+                <th className="dt__th">Check out</th>
+                <th className="dt__th">Regular</th>
+                <th className="dt__th">Overtime</th>
+                <th className="dt__th">Status</th>
               </tr>
             </thead>
             <tbody>
-              {paginatedLogs.length === 0 ? (
-                <tr>
-                  <td colSpan={9} className="dt__empty">
-                    No attendance punch records found for the selected filters.
+              {loading ? (
+                <tr><td colSpan={8} className="dt__empty">Loading attendance records…</td></tr>
+              ) : records.length === 0 ? (
+                <tr><td colSpan={8} className="dt__empty">No attendance records match these filters.</td></tr>
+              ) : records.map((record) => (
+                <tr key={record.sessionId} className="dt__row">
+                  <td className="dt__td font-mono">{record.attendanceDate}</td>
+                  <td className="dt__td">
+                    <strong>{[record.firstName, record.lastName].filter(Boolean).join(' ') || record.employeeCode}</strong>
+                    <div className="export-record-code">{record.employeeCode}</div>
+                  </td>
+                  <td className="dt__td">{record.departmentCode || '—'}</td>
+                  <td className="dt__td font-mono">{formatTime(record.checkInTime)}</td>
+                  <td className="dt__td font-mono">{formatTime(record.checkOutTime)}</td>
+                  <td className="dt__td">{formatMinutes(record.totalRegularMinutes)}</td>
+                  <td className="dt__td">{formatMinutes(record.totalOvertimeMinutes)}</td>
+                  <td className="dt__td">
+                    <Badge
+                      variant={
+                        record.status === 'PRESENT' ? 'success'
+                          : record.status === 'IN_PROGRESS' ? 'info'
+                            : record.status === 'ABSENT' ? 'danger'
+                              : record.status === 'ON_LEAVE' ? 'primary'
+                                : 'warning'
+                      }
+                    >
+                      {record.status}
+                    </Badge>
                   </td>
                 </tr>
-              ) : (
-                paginatedLogs.map((log) => (
-                  <tr key={log.id} className="dt__row">
-                    <td className="dt__td font-mono" style={{ fontSize: '12px' }}>
-                      {log.date}
-                    </td>
-                    <td className="dt__td">
-                      <code className="emp-code-pill font-mono font-bold text-indigo">
-                        {log.employee_code}
-                      </code>
-                    </td>
-                    <td className="dt__td">
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <Avatar name={log.name} size="sm" />
-                        <span style={{ fontWeight: 600 }}>{log.name}</span>
-                      </div>
-                    </td>
-                    <td className="dt__td">
-                      {log.department_code}
-                    </td>
-                    <td className="dt__td font-mono" style={{ fontSize: '12px' }}>
-                      {log.shift}
-                    </td>
-                    <td className="dt__td font-mono" style={{ fontSize: '12px' }}>
-                      {log.clockIn} → {log.clockOut}
-                    </td>
-                    <td className="dt__td font-mono">
-                      <span>{log.regHours}h</span>
-                      {log.otHours > 0 && (
-                        <span className="text-amber" style={{ marginLeft: '6px', fontWeight: 'bold' }}>
-                          +{log.otHours}h OT
-                        </span>
-                      )}
-                    </td>
-                    <td className="dt__td">
-                      <span className="punch-source-text">{log.source}</span>
-                    </td>
-                    <td className="dt__td" style={{ textAlign: 'right' }}>
-                      <Badge
-                        variant={
-                          log.status === 'Overtime'
-                            ? 'warning'
-                            : log.status.includes('Late')
-                            ? 'danger'
-                            : 'success'
-                        }
-                      >
-                        {log.status}
-                      </Badge>
-                    </td>
-                  </tr>
-                ))
-              )}
+              ))}
             </tbody>
           </table>
         </div>
-
         <TablePagination
           page={page}
-          totalPages={totalPages}
-          total={total}
+          totalPages={pagination.totalPages}
+          total={pagination.totalRecords}
           limit={limit}
           onPageChange={setPage}
           onLimitChange={(newLimit) => {

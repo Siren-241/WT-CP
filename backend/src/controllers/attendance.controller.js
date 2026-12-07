@@ -6,7 +6,7 @@ import { EmployeeModel } from "../models/employee.model.js";
 import { DepartmentModel } from "../models/department.model.js";
 import { ShiftModel } from "../models/shift.model.js";
 import { SettingsModel } from "../models/settings.model.js";
-import { query } from "../db/index.js";
+import { getClient, query } from "../db/index.js";
 import { extractBiometricVector, vectorToPgString } from "../utils/biometrics.js";
 import {
   truncateEarlyArrival,
@@ -15,7 +15,7 @@ import {
   isWifiAllowed,
   isWithinGeofence,
 } from "../utils/attendance.js";
-import { TRACKING_STATES } from "../constant.js";
+import { ATTENDANCE_STATUS, TRACKING_STATES } from "../constant.js";
 
 /**
  * @route   POST /api/v1/attendance/verify-face
@@ -404,9 +404,11 @@ export const getRecentAttendance = asyncHandler(async (req, res) => {
     department: row.department_name,
     shift: row.shift || "Standard",
     time: row.check_in_time ? new Date(row.check_in_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : "—",
-    source: row.source === "HARDWARE" ? "Hardware RFID" : row.source === "MOBILE" ? "Mobile GPS" : "Web Portal",
-    terminal: row.source === "HARDWARE" ? "Main Gate Terminal" : "Employee Portal",
-    status: row.status === "ON_TIME" ? "ON_TIME" : row.status === "LATE" ? "LATE" : row.status === "OVERTIME" ? "OVERTIME" : "ON_TIME",
+    checkInTime: row.check_in_time,
+    checkOutTime: row.check_out_time,
+    source: row.source === "HARDWARE" ? "Biometric Terminal" : row.source === "MOBILE" ? "Mobile GPS" : "Web Portal",
+    terminal: row.source === "HARDWARE" ? "Attendance Terminal" : "Employee Portal",
+    status: row.status,
     isOvertime: (row.total_overtime_minutes || 0) > 0,
   }));
 
@@ -421,7 +423,7 @@ export const getRecentAttendance = asyncHandler(async (req, res) => {
  * @access  Private (SUPER_ADMIN, HR_MANAGER)
  */
 export const recordManualAttendance = asyncHandler(async (req, res) => {
-  const { employeeCode, date, checkInTime, checkOutTime, status = "ON_TIME", source = "WEB" } = req.body;
+  const { employeeCode, date, checkInTime, checkOutTime, status = "PRESENT", source = "WEB" } = req.body;
 
   if (!employeeCode || !employeeCode.trim()) {
     throw new ApiError(400, "employeeCode is required");
@@ -431,6 +433,9 @@ export const recordManualAttendance = asyncHandler(async (req, res) => {
   const employee = await EmployeeModel.findByEmployeeCode(cleanCode);
   if (!employee) {
     throw new ApiError(404, `Employee with code '${cleanCode}' not found`);
+  }
+  if (!Object.values(ATTENDANCE_STATUS).includes(status)) {
+    throw new ApiError(400, `status must be one of: ${Object.values(ATTENDANCE_STATUS).join(", ")}`);
   }
 
   const attendanceDate = date || new Date().toISOString().slice(0, 10);
@@ -489,6 +494,9 @@ export const updateAttendanceSession = asyncHandler(async (req, res) => {
   if (!sessionId) {
     throw new ApiError(400, "sessionId parameter is required");
   }
+  if (status !== undefined && !Object.values(ATTENDANCE_STATUS).includes(status)) {
+    throw new ApiError(400, `status must be one of: ${Object.values(ATTENDANCE_STATUS).join(", ")}`);
+  }
 
   const updates = [];
   const values = [];
@@ -538,3 +546,347 @@ export const updateAttendanceSession = asyncHandler(async (req, res) => {
     new ApiResponse(200, result.rows[0], "Attendance session updated successfully")
   );
 });
+
+export const getLiveAttendanceStatus = asyncHandler(async (req, res) => {
+  const [totalResult, departmentsResult] = await Promise.all([
+    query(
+      `SELECT COUNT(DISTINCT s.employee_code)::int AS "totalActiveEmployees"
+       FROM attendance_sessions s
+       JOIN employees e ON e.employee_code = s.employee_code
+       WHERE e.is_active = TRUE
+         AND s.attendance_date = CURRENT_DATE
+         AND s.status = 'IN_PROGRESS'
+         AND s.check_out_time IS NULL`
+    ),
+    query(
+      `SELECT d.department_code AS "departmentCode",
+              COUNT(DISTINCT s.employee_code)::int AS "activeCount"
+       FROM departments d
+       LEFT JOIN employees e
+         ON e.department_code = d.department_code
+        AND e.is_active = TRUE
+       LEFT JOIN attendance_sessions s
+         ON s.employee_code = e.employee_code
+        AND s.attendance_date = CURRENT_DATE
+        AND s.status = 'IN_PROGRESS'
+        AND s.check_out_time IS NULL
+       GROUP BY d.department_code, d.name
+       ORDER BY d.name`
+    ),
+  ]);
+
+  return res.status(200).json(
+    new ApiResponse(
+      200,
+      {
+        totalActiveEmployees: totalResult.rows[0].totalActiveEmployees,
+        departments: departmentsResult.rows,
+      },
+      "Live attendance status retrieved successfully"
+    )
+  );
+});
+
+export const getAttendanceRecords = asyncHandler(async (req, res) => {
+  const {
+    startDate,
+    endDate,
+    departmentCode,
+    employeeCode,
+  } = req.query;
+  const format = String(req.query.format || "").toLowerCase();
+  const acceptsCsv = String(req.headers.accept || "")
+    .split(",")
+    .some((value) => value.split(";")[0].trim().toLowerCase() === "text/csv");
+  const wantsCsv = format === "csv" || (!format && acceptsCsv);
+
+  if (format && !["json", "csv"].includes(format)) {
+    throw new ApiError(400, "format must be either json or csv");
+  }
+
+  validateOptionalISODate(startDate, "startDate");
+  validateOptionalISODate(endDate, "endDate");
+  if (startDate && endDate && startDate > endDate) {
+    throw new ApiError(400, "startDate must be on or before endDate");
+  }
+
+  const filters = [];
+  const values = [];
+  const addFilter = (sql, value) => {
+    values.push(value);
+    filters.push(sql.replace("?", `$${values.length}`));
+  };
+
+  if (startDate) addFilter("s.attendance_date >= ?::date", startDate);
+  if (endDate) addFilter("s.attendance_date <= ?::date", endDate);
+  if (departmentCode) addFilter("e.department_code = ?", String(departmentCode).trim());
+  if (employeeCode) addFilter("s.employee_code = ?", String(employeeCode).trim());
+
+  const fromClause = `
+    FROM attendance_sessions s
+    JOIN employees e ON e.employee_code = s.employee_code
+    LEFT JOIN departments d ON d.department_code = e.department_code
+  `;
+  const whereClause = filters.length ? `WHERE ${filters.join(" AND ")}` : "";
+  const selectClause = `
+    SELECT s.id AS "sessionId",
+           s.employee_code AS "employeeCode",
+           e.first_name AS "firstName",
+           e.last_name AS "lastName",
+           e.department_code AS "departmentCode",
+           TO_CHAR(s.attendance_date, 'YYYY-MM-DD') AS "attendanceDate",
+           s.check_in_time AS "checkInTime",
+           s.check_out_time AS "checkOutTime",
+           s.total_regular_minutes AS "totalRegularMinutes",
+           s.total_overtime_minutes AS "totalOvertimeMinutes",
+           s.status
+    ${fromClause}
+    ${whereClause}
+    ORDER BY s.attendance_date DESC, s.check_in_time DESC
+  `;
+
+  if (wantsCsv) {
+    const result = await query(selectClause, values);
+    const headers = [
+      "sessionId",
+      "employeeCode",
+      "firstName",
+      "lastName",
+      "departmentCode",
+      "attendanceDate",
+      "checkInTime",
+      "checkOutTime",
+      "totalRegularMinutes",
+      "totalOvertimeMinutes",
+      "status",
+    ];
+    const csvRows = [
+      headers.join(","),
+      ...result.rows.map((row) => headers.map((header) => escapeCsvCell(row[header])).join(",")),
+    ];
+    res
+      .status(200)
+      .type("text/csv")
+      .attachment("attendance-records.csv")
+      .send(csvRows.join("\r\n"));
+    return;
+  }
+
+  const page = parsePositiveInteger(req.query.page, "page", 1);
+  const limit = Math.min(parsePositiveInteger(req.query.limit, "limit", 50), 100);
+  const countResult = await query(
+    `SELECT COUNT(*)::int AS "totalRecords" ${fromClause} ${whereClause}`,
+    values
+  );
+  const totalRecords = countResult.rows[0].totalRecords;
+  const totalPages = Math.ceil(totalRecords / limit);
+  const paginatedValues = [...values, limit, (page - 1) * limit];
+  const dataResult = await query(
+    `${selectClause} LIMIT $${paginatedValues.length - 1} OFFSET $${paginatedValues.length}`,
+    paginatedValues
+  );
+
+  return res.status(200).json(
+    new ApiResponse(
+      200,
+      dataResult.rows,
+      "Attendance records retrieved successfully",
+      {
+        pagination: {
+          totalRecords,
+          currentPage: page,
+          totalPages,
+        },
+      }
+    )
+  );
+});
+
+export const getEmployeeLeaves = asyncHandler(async (req, res) => {
+  const { startDate, endDate, employeeCode } = req.query;
+  validateOptionalISODate(startDate, "startDate");
+  validateOptionalISODate(endDate, "endDate");
+  if (startDate && endDate && startDate > endDate) {
+    throw new ApiError(400, "startDate must be on or before endDate");
+  }
+
+  const filters = [];
+  const values = [];
+  if (startDate) {
+    values.push(startDate);
+    filters.push(`l.end_date >= $${values.length}::date`);
+  }
+  if (endDate) {
+    values.push(endDate);
+    filters.push(`l.start_date <= $${values.length}::date`);
+  }
+  if (employeeCode) {
+    values.push(employeeCode);
+    filters.push(`l.employee_code = $${values.length}`);
+  }
+
+  const fromClause = `
+    FROM employee_leaves l
+    JOIN employees e ON e.employee_code = l.employee_code
+  `;
+  const whereClause = filters.length ? `WHERE ${filters.join(" AND ")}` : "";
+  const page = parsePositiveInteger(req.query.page, "page", 1);
+  const limit = Math.min(parsePositiveInteger(req.query.limit, "limit", 50), 100);
+  const countResult = await query(
+    `SELECT COUNT(*)::int AS "totalRecords" ${fromClause} ${whereClause}`,
+    values
+  );
+  const totalRecords = countResult.rows[0].totalRecords;
+  const totalPages = Math.ceil(totalRecords / limit);
+  const paginatedValues = [...values, limit, (page - 1) * limit];
+  const leaveResult = await query(
+    `SELECT l.id,
+            l.employee_code AS "employeeCode",
+            e.first_name AS "firstName",
+            e.last_name AS "lastName",
+            e.department_code AS "departmentCode",
+            TO_CHAR(l.start_date, 'YYYY-MM-DD') AS "startDate",
+            TO_CHAR(l.end_date, 'YYYY-MM-DD') AS "endDate",
+            l.leave_type AS "leaveType",
+            l.created_at AS "createdAt"
+     ${fromClause}
+     ${whereClause}
+     ORDER BY l.start_date, e.last_name, e.first_name
+     LIMIT $${paginatedValues.length - 1} OFFSET $${paginatedValues.length}`,
+    paginatedValues
+  );
+
+  return res.status(200).json(
+    new ApiResponse(
+      200,
+      leaveResult.rows,
+      "Employee leave records retrieved successfully",
+      {
+        pagination: {
+          totalRecords,
+          currentPage: page,
+          totalPages,
+        },
+      }
+    )
+  );
+});
+
+export const createEmployeeLeave = asyncHandler(async (req, res) => {
+  const employeeCode = typeof req.body.employeeCode === "string"
+    ? req.body.employeeCode.trim()
+    : "";
+  const { startDate, endDate } = req.body;
+  const leaveType = typeof req.body.leaveType === "string"
+    ? req.body.leaveType.trim().toUpperCase()
+    : "";
+  const validLeaveTypes = ["SICK", "ANNUAL", "CASUAL", "UNPAID"];
+
+  if (!employeeCode) throw new ApiError(400, "employeeCode is required");
+  validateOptionalISODate(startDate, "startDate", true);
+  validateOptionalISODate(endDate, "endDate", true);
+  if (startDate > endDate) {
+    throw new ApiError(400, "startDate must be on or before endDate");
+  }
+  if (!validLeaveTypes.includes(leaveType)) {
+    throw new ApiError(400, `leaveType must be one of: ${validLeaveTypes.join(", ")}`);
+  }
+
+  const client = await getClient();
+  try {
+    await client.query("BEGIN");
+    const employeeResult = await client.query(
+      "SELECT employee_code FROM employees WHERE employee_code = $1 FOR KEY SHARE",
+      [employeeCode]
+    );
+    if (employeeResult.rowCount === 0) {
+      throw new ApiError(404, `Employee '${employeeCode}' was not found`);
+    }
+
+    const overlapResult = await client.query(
+      `SELECT id
+       FROM employee_leaves
+       WHERE employee_code = $1
+         AND start_date <= $3::date
+         AND end_date >= $2::date
+       LIMIT 1`,
+      [employeeCode, startDate, endDate]
+    );
+    if (overlapResult.rowCount > 0) {
+      throw new ApiError(409, "This leave overlaps an existing leave record");
+    }
+
+    const leaveResult = await client.query(
+      `INSERT INTO employee_leaves (employee_code, start_date, end_date, leave_type)
+       VALUES ($1, $2::date, $3::date, $4::leave_type_enum)
+       RETURNING id,
+                 employee_code AS "employeeCode",
+                 TO_CHAR(start_date, 'YYYY-MM-DD') AS "startDate",
+                 TO_CHAR(end_date, 'YYYY-MM-DD') AS "endDate",
+                 leave_type AS "leaveType"`,
+      [employeeCode, startDate, endDate, leaveType]
+    );
+    const attendanceResult = await client.query(
+      `UPDATE attendance_sessions
+       SET status = 'ON_LEAVE', updated_at = NOW()
+       WHERE employee_code = $1
+         AND attendance_date BETWEEN $2::date AND $3::date
+         AND status = 'ABSENT'`,
+      [employeeCode, startDate, endDate]
+    );
+    await client.query("COMMIT");
+
+    return res.status(201).json(
+      new ApiResponse(
+        201,
+        {
+          ...leaveResult.rows[0],
+          attendanceSessionsUpdated: attendanceResult.rowCount,
+        },
+        "Leave recorded successfully"
+      )
+    );
+  } catch (error) {
+    try {
+      await client.query("ROLLBACK");
+    } catch (rollbackError) {
+      console.error("Failed to roll back employee leave transaction:", rollbackError);
+    }
+    if (error.code === "23505") {
+      throw new ApiError(409, "A leave record already exists for this employee and date range");
+    }
+    throw error;
+  } finally {
+    client.release();
+  }
+});
+
+function validateOptionalISODate(value, label, required = false) {
+  if ((value === undefined || value === "") && !required) return;
+  if (
+    typeof value !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(value) ||
+    Number.isNaN(new Date(`${value}T00:00:00.000Z`).getTime()) ||
+    new Date(`${value}T00:00:00.000Z`).toISOString().slice(0, 10) !== value
+  ) {
+    throw new ApiError(400, `${label} must be a valid YYYY-MM-DD date`);
+  }
+}
+
+function parsePositiveInteger(value, label, fallback) {
+  if (value === undefined) return fallback;
+  if (typeof value !== "string" || !/^[1-9]\d*$/.test(value)) {
+    throw new ApiError(400, `${label} must be a positive integer`);
+  }
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed)) {
+    throw new ApiError(400, `${label} must be a positive integer`);
+  }
+  return parsed;
+}
+
+function escapeCsvCell(value) {
+  const text = value === null || value === undefined ? "" : String(value);
+  const safeText = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+  return `"${safeText.replace(/"/g, '""')}"`;
+}

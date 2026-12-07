@@ -10,6 +10,11 @@ export const ROUTES = {
   // Shared (authenticated)
   DASHBOARD: '/dashboard',
 
+  // Attendance operations
+  ATTENDANCE: {
+    TERMINAL: '/attendance/terminal',
+  },
+
   // HR Module
   HR: {
     ROOT:               '/hr',
@@ -21,7 +26,9 @@ export const ROUTES = {
     DEPARTMENT_FORM:    '/hr/departments/:id?',
     SHIFTS:             '/hr/shifts',
     SHIFT_ASSIGN:       '/hr/shifts/:id/assign',
+    LEAVES:             '/hr/leaves',
     EXPORT:             '/hr/export',
+    PASSKEYS:           '/hr/passkeys',
   },
 
   // Admin Module

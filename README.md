@@ -117,21 +117,33 @@ Base URL: `http://localhost:8000/api/v1`
 | Method | Route | Controller Function | Purpose |
 |---|---|---|---|
 | `GET` | `/api/v1/attendance/recent` | `getRecentAttendance` | Get recent attendance sessions |
-| `GET` | `/api/v1/attendance/live-status` | `getLiveAttendanceStatus` | Get live attendance status (`HR_MANAGER` / `SUPER_ADMIN`) |
+| `GET` | `/api/v1/attendance/live-status` | `getLiveAttendanceStatus` | Get currently checked-in attendance by department (`HR_MANAGER` / `SUPER_ADMIN`) |
 | `GET` | `/api/v1/attendance/records` | `getAttendanceRecords` | Filter attendance records / export CSV (`HR_MANAGER` / `SUPER_ADMIN`) |
+| `GET` | `/api/v1/attendance/leaves` | `getEmployeeLeaves` | List employee leave records by date (`HR_MANAGER` / `SUPER_ADMIN`) |
+| `POST` | `/api/v1/attendance/leaves` | `createEmployeeLeave` | Record leave and update existing absent sessions (`HR_MANAGER` / `SUPER_ADMIN`) |
 | `POST` | `/api/v1/attendance/ping` | `recordPings` | Record GPS / IP / Wi-Fi tracking pings |
 | `POST` | `/api/v1/attendance/check-out` | `checkOut` | Check out from active attendance session |
-| `POST` | `/api/v1/attendance/leaves` | `createLeave` | Record employee leave (`HR_MANAGER` / `SUPER_ADMIN`) |
 | `POST` | `/api/v1/attendance/manual` | `recordManualAttendance` | Manually create attendance record (`HR_MANAGER` / `SUPER_ADMIN`) |
 | `PUT` | `/api/v1/attendance/:sessionId` | `updateAttendanceSession` | Edit an attendance session (`HR_MANAGER` / `SUPER_ADMIN`) |
 
 ### Calendar, Settings & Export
 | Method | Route | Controller / Handler | Purpose |
 |---|---|---|---|
-| `GET` | `/api/v1/calendar/holidays` | `listHolidays` | List holidays (`HR_MANAGER` / `SUPER_ADMIN`) |
+| `GET` | `/api/v1/calendar/holidays` | `getHolidays` | List Sundays, nationwide Indian holidays, and factory holidays |
 | `POST` | `/api/v1/calendar/holidays` | `createHoliday` | Add a holiday (`HR_MANAGER` / `SUPER_ADMIN`) |
 | `GET` | `/api/v1/settings` | `getSystemSettings` | Get system settings (`SUPER_ADMIN`) |
 | `PUT` | `/api/v1/settings` | `updateSystemSettings` | Update system settings (`SUPER_ADMIN`) |
+
+### Windows Hello Passkeys (`/api/v1/webauthn`)
+| Method | Route | Access | Purpose |
+|---|---|---|---|
+| `GET` | `/api/v1/webauthn/enrollments` | HR / Admin | List active employees and passkey enrollment status |
+| `POST` | `/api/v1/webauthn/registration/options` | HR / Admin | Create enrollment options for an employee |
+| `POST` | `/api/v1/webauthn/registration/verify` | HR / Admin | Verify and save the employee's passkey |
+| `POST` | `/api/v1/webauthn/authentication/options` | Public terminal | Create a one-time Windows Hello challenge |
+| `POST` | `/api/v1/webauthn/authentication/verify` | Public terminal | Verify the passkey and record check-in or check-out |
+
+The standalone `/attendance/terminal` page has no employee selector. Employees must first be enrolled by HR at `/hr/passkeys`. WebAuthn stores a credential's public key and metadata, not biometric data; Windows Hello may request its configured biometric or device PIN. Local development uses `WEBAUTHN_RP_ID=localhost` and `WEBAUTHN_ORIGIN=http://localhost:3000`; production requires HTTPS and matching RP ID/origin configuration.
 | `GET` | `/api/v1/export/employees/csv` | Inline handler (`export.routes.js`) | Export employees list as CSV |
 | `GET` | `/api/v1/export/employees/pdf` | Inline handler (`export.routes.js`) | Export employee report as PDF |
 
@@ -153,7 +165,8 @@ Base URL: `http://localhost:8000/api/v1`
 | `/hr/departments/:id?` | `DepartmentFormPage` | `HR_MANAGER`, `SUPER_ADMIN` | Create or edit a department |
 | `/hr/shifts` | `ShiftListPage` | `HR_MANAGER`, `SUPER_ADMIN` | Manage shifts |
 | `/hr/shifts/:id/assign` | `ShiftAssignPage` | `HR_MANAGER`, `SUPER_ADMIN` | Assign employees to a shift |
-| `/hr/export` | `AttendanceReportsPage` | `HR_MANAGER`, `SUPER_ADMIN` | Attendance reports & exports |
+| `/hr/leaves` | `LeaveCalendarPage` | `HR_MANAGER`, `SUPER_ADMIN` | View leave by date and manage holidays |
+| `/hr/export` | `ExportPage` | `HR_MANAGER`, `SUPER_ADMIN` | Paginated attendance reports & CSV export |
 | `/admin/settings` | `SystemSettingsPage` | `SUPER_ADMIN` | Configure geofence, Wi-Fi, IP & attendance rules |
 | `/admin/users` | `UserManagementPage` | `SUPER_ADMIN` | Manage portal users |
 | `/admin/audit` | `AuditLogPage` | `SUPER_ADMIN` | View audit logs |

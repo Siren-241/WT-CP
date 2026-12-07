@@ -7,6 +7,8 @@ import {
   Users,
   Building2,
   Clock,
+  Fingerprint,
+  CalendarDays,
   FileSpreadsheet,
   SlidersHorizontal,
 } from 'lucide-react';
@@ -16,6 +18,8 @@ const HR_NAV = [
   { label: 'Employees',   icon: <Users size={18} />,           to: ROUTES.HR.EMPLOYEES },
   { label: 'Departments', icon: <Building2 size={18} />,       to: ROUTES.HR.DEPARTMENTS },
   { label: 'Shifts',      icon: <Clock size={18} />,           to: ROUTES.HR.SHIFTS },
+  { label: 'Fingerprint Enrollment', icon: <Fingerprint size={18} />, to: ROUTES.HR.PASSKEYS },
+  { label: 'Leaves',      icon: <CalendarDays size={18} />,    to: ROUTES.HR.LEAVES },
   { label: 'Reports & Export', icon: <FileSpreadsheet size={18} />, to: ROUTES.HR.EXPORT },
   {
     label: 'System & Killswitch',

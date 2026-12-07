@@ -78,18 +78,23 @@ export function AttendanceSystemProvider({ children }) {
 
   // Checkins - ONLY live records from the database
   const [recentCheckins, setRecentCheckins] = useState([]);
+  const [liveAttendanceStatus, setLiveAttendanceStatus] = useState({
+    totalActiveEmployees: 0,
+    departments: [],
+  });
   const [hardwareOnline] = useState(true);
   const [geofenceRadius, setGeofenceRadius] = useState(150);
 
   // ── Sync from Backend on authentication / mount ─────────────
   const syncWithBackend = useCallback(async () => {
     try {
-      const [deptRes, shiftRes, empRes, settingsRes, attRes] = await Promise.allSettled([
+      const [deptRes, shiftRes, empRes, settingsRes, attRes, liveRes] = await Promise.allSettled([
         departmentService.getDepartments(),
         shiftService.getShifts(),
         employeeService.getEmployees({ limit: 100 }),
         settingsService.getSettings(),
         attendanceService.getRecentAttendance(),
+        attendanceService.getLiveStatus(),
       ]);
 
       if (deptRes.status === 'fulfilled' && Array.isArray(deptRes.value) && deptRes.value.length > 0) {
@@ -159,8 +164,12 @@ export function AttendanceSystemProvider({ children }) {
         }
       }
 
-      if (attRes.status === 'fulfilled' && Array.isArray(attRes.value) && attRes.value.length > 0) {
+      if (attRes.status === 'fulfilled' && Array.isArray(attRes.value)) {
         setRecentCheckins(attRes.value);
+      }
+
+      if (liveRes.status === 'fulfilled' && liveRes.value) {
+        setLiveAttendanceStatus(liveRes.value);
       }
 
       setIsBackendLoaded(true);
@@ -623,13 +632,22 @@ export function AttendanceSystemProvider({ children }) {
     }
   };
 
+  const refreshAttendance = useCallback(async () => {
+    const [freshRecent, freshLiveStatus] = await Promise.all([
+      attendanceService.getRecentAttendance(),
+      attendanceService.getLiveStatus(),
+    ]);
+
+    if (Array.isArray(freshRecent)) {
+      setRecentCheckins(freshRecent);
+    }
+    setLiveAttendanceStatus(freshLiveStatus);
+  }, []);
+
   const recordManualAttendance = async (attendanceData) => {
     try {
       const res = await attendanceService.recordManual(attendanceData);
-      const freshRecent = await attendanceService.getRecentAttendance();
-      if (Array.isArray(freshRecent)) {
-        setRecentCheckins(freshRecent);
-      }
+      await refreshAttendance();
       return res;
     } catch (err) {
       console.error('Manual attendance record failed:', err);
@@ -640,10 +658,7 @@ export function AttendanceSystemProvider({ children }) {
   const updateAttendanceRecord = async (sessionId, updateData) => {
     try {
       const res = await attendanceService.updateSession(sessionId, updateData);
-      const freshRecent = await attendanceService.getRecentAttendance();
-      if (Array.isArray(freshRecent)) {
-        setRecentCheckins(freshRecent);
-      }
+      await refreshAttendance();
       return res;
     } catch (err) {
       console.error('Update attendance failed:', err);
@@ -673,9 +688,11 @@ export function AttendanceSystemProvider({ children }) {
     updateEmployee,
     deleteEmployee,
     recentCheckins,
+    liveAttendanceStatus,
     setRecentCheckins,
     recordManualAttendance,
     updateAttendanceRecord,
+    refreshAttendance,
     syncWithBackend,
     isBackendLoaded,
   };

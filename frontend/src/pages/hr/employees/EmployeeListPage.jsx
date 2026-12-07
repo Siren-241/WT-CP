@@ -12,6 +12,7 @@ import Badge from '@components/common/Badge';
 import Avatar from '@components/common/Avatar';
 import Card from '@components/common/Card';
 import TablePagination from '@components/tables/TablePagination';
+import { formatCurrency } from '@utils/formatCurrency';
 import {
   Search,
   UserPlus,
@@ -19,7 +20,7 @@ import {
   Trash2,
   Building2,
   Filter,
-  DollarSign,
+  IndianRupee,
   Phone,
   Mail,
   Lock,
@@ -27,6 +28,8 @@ import {
   EyeOff,
 } from 'lucide-react';
 import './EmployeeListPage.css';
+
+const isHourlySalary = (value) => String(value ?? 'HOURLY').toUpperCase() === 'HOURLY';
 
 export default function EmployeeListPage() {
   const { notify } = useNotification();
@@ -79,7 +82,9 @@ export default function EmployeeListPage() {
       const matchesDept = deptFilter
         ? normalizeDepartmentCode(emp.department_code) === deptFilter
         : true;
-      const matchesSalaryType = salaryTypeFilter ? emp.salary_type === salaryTypeFilter : true;
+      const matchesSalaryType = salaryTypeFilter
+        ? isHourlySalary(emp.salary_type) === isHourlySalary(salaryTypeFilter)
+        : true;
 
       return matchesSearch && matchesDept && matchesSalaryType;
     });
@@ -180,7 +185,7 @@ export default function EmployeeListPage() {
       password: '',
       department_code: normalizeDepartmentCode(employee.department_code),
       shift_id: employee.shift_id,
-      salary_type: employee.salary_type || 'Hourly',
+      salary_type: isHourlySalary(employee.salary_type) ? 'Hourly' : 'Monthly',
       base_salary: Number(employee.base_salary) || 0,
       status: employee.status || 'ACTIVE',
     });
@@ -325,9 +330,7 @@ export default function EmployeeListPage() {
                       </span>
                     </td>
                     <td className="dt__td font-mono" style={{ fontWeight: 600 }}>
-                      {emp.salary_type === 'Hourly'
-                        ? `$${Number(emp.base_salary).toFixed(2)} / hr`
-                        : `$${Number(emp.base_salary).toLocaleString('en-US', { minimumFractionDigits: 2 })} / mo`}
+                      {formatCurrency(emp.base_salary)} / {isHourlySalary(emp.salary_type) ? 'hr' : 'mo'}
                     </td>
                     <td className="dt__td">
                       <Badge
@@ -634,10 +637,10 @@ export default function EmployeeListPage() {
             {/* 9. Base Salary (spans 2 columns on desktop for perfect balance) */}
             <div className="emp-form-grid__full">
               <label className="form-label">
-                Base Salary ({form.salary_type === 'Hourly' ? '$/hour' : '$/month'}) <span className="text-rose">*</span>
+                Base Salary ({form.salary_type === 'Hourly' ? '₹/hour' : '₹/month'}) <span className="text-rose">*</span>
               </label>
               <div className="input-with-icon">
-                <DollarSign size={15} className="input-icon" />
+                <IndianRupee size={15} className="input-icon" />
                 <input
                   type="number"
                   step={form.salary_type === 'Hourly' ? '0.25' : '50'}

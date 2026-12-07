@@ -16,7 +16,7 @@ export const ENV = {
   APP_NAME:          import.meta.env.VITE_APP_NAME ?? 'HR Dashboard',
   TOKEN_KEY:         import.meta.env.VITE_TOKEN_KEY ?? 'hr_access_token',
   REFRESH_TOKEN_KEY: import.meta.env.VITE_REFRESH_TOKEN_KEY ?? 'hr_refresh_token',
-  USE_MOCKS:         import.meta.env.VITE_USE_MOCKS === undefined ? true : import.meta.env.VITE_USE_MOCKS === 'true',
+  USE_MOCKS:         import.meta.env.VITE_USE_MOCKS === 'true',
   IS_DEV:            import.meta.env.DEV,
   IS_PROD:           import.meta.env.PROD,
 };

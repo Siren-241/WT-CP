@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { ROUTES } from '@router/routes';
 import { ROLES } from '@config/roles';
 import { useAuth } from '@auth/useAuth';
@@ -18,7 +18,9 @@ import {
   Users,
   UserCheck,
   Clock,
+  CalendarDays,
   ClockAlert,
+  Fingerprint,
   Smartphone,
   ShieldAlert,
   FileSpreadsheet,
@@ -29,7 +31,6 @@ import {
   Search,
   Sparkles,
   CheckCircle2,
-  AlertTriangle,
   Edit,
 } from 'lucide-react';
 import './DashboardPage.css';
@@ -39,6 +40,8 @@ const HR_NAV = [
   { label: 'Employees',   icon: <Users size={18} />,             to: ROUTES.HR.EMPLOYEES },
   { label: 'Departments', icon: <Building2 size={18} />,         to: ROUTES.HR.DEPARTMENTS },
   { label: 'Shifts',      icon: <Clock size={18} />,             to: ROUTES.HR.SHIFTS },
+  { label: 'Fingerprint Enrollment', icon: <Fingerprint size={18} />, to: ROUTES.HR.PASSKEYS },
+  { label: 'Leaves',      icon: <CalendarDays size={18} />,      to: ROUTES.HR.LEAVES },
   { label: 'Reports & Export', icon: <FileSpreadsheet size={18} />, to: ROUTES.HR.EXPORT },
   {
     label: 'System & Killswitch',
@@ -63,11 +66,18 @@ const HR_NAV = [
   },
 ];
 
+const formatPunchTime = (value) => (
+  value
+    ? new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : '—'
+);
+
 export default function DashboardPage() {
   const navigate = useNavigate();
   const { role } = useAuth();
   const { notify } = useNotification();
   const isSuperAdmin = role === ROLES.SUPER_ADMIN;
+  const canRefreshHrAttendance = isSuperAdmin || role === ROLES.HR_MANAGER;
   const filteredNav = HR_NAV
     .filter((item) => !item.adminOnly || isSuperAdmin)
     .map(item => ({
@@ -79,13 +89,37 @@ export default function DashboardPage() {
     mobileKillswitchActive,
     toggleMobileKillswitch,
     recentCheckins,
+    liveAttendanceStatus,
     employees,
     departments,
     shifts,
     addEmployee,
     recordManualAttendance,
     updateAttendanceRecord,
+    refreshAttendance,
   } = useAttendanceSystem();
+
+  useEffect(() => {
+    if (!canRefreshHrAttendance) return undefined;
+
+    let cancelled = false;
+    const refresh = async () => {
+      try {
+        await refreshAttendance();
+      } catch (error) {
+        if (!cancelled) {
+          console.warn('Dashboard attendance refresh failed:', error);
+        }
+      }
+    };
+
+    refresh();
+    const intervalId = window.setInterval(refresh, 15000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+    };
+  }, [canRefreshHrAttendance, refreshAttendance]);
 
   // ── Quick Add Employee Modal State ──
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -108,7 +142,7 @@ export default function DashboardPage() {
   const [selectedSessionId, setSelectedSessionId] = useState(null);
   const [attForm, setAttForm] = useState({
     employee_code: '',
-    status: 'ON_TIME',
+    status: 'PRESENT',
     check_in_time: new Date().toISOString().slice(0, 16),
     check_out_time: '',
   });
@@ -116,16 +150,16 @@ export default function DashboardPage() {
 
   // ── Live Stream Filter States ──
   const [punchSearch, setPunchSearch] = useState('');
-  const [punchFilter, setPunchFilter] = useState('ALL'); // ALL | ON_TIME | LATE | OVERTIME
+  const [punchFilter, setPunchFilter] = useState('ALL'); // ALL | PRESENT | REVIEW | OVERTIME
 
   // ── Metrics Calculations (Live from Database) ──
   const totalEmployees = employees.length;
-  const presentCount = Math.min(recentCheckins.length, totalEmployees);
-  const lateCount = recentCheckins.filter(
-    (c) => c.status === 'LATE' || String(c.status || '').toLowerCase().includes('late')
+  const presentCount = liveAttendanceStatus.totalActiveEmployees;
+  const reviewCount = recentCheckins.filter(
+    (c) => c.status === 'REQUIRES_HR_REVIEW'
   ).length;
   const absentOnly = Math.max(0, totalEmployees - presentCount);
-  const lateAbsentCount = lateCount + absentOnly;
+  const reviewAbsentCount = reviewCount + absentOnly;
   const presentRate = totalEmployees > 0 ? ((presentCount / totalEmployees) * 100).toFixed(1) : '0.0';
   const activeShiftsCount = shifts.length;
 
@@ -137,13 +171,10 @@ export default function DashboardPage() {
         (e) => (e.department_code || e.departmentCode) === code
       );
       const total = deptEmployees.length;
-
-      const checkedInEmpCodes = new Set(
-        recentCheckins.map((c) => c.employee_code || c.employeeCode)
+      const activeCount = liveAttendanceStatus.departments.find(
+        (d) => d.departmentCode === code
       );
-      const present = deptEmployees.filter((e) =>
-        checkedInEmpCodes.has(e.employee_code || e.employeeCode || e.id)
-      ).length;
+      const present = activeCount?.activeCount ?? 0;
 
       const rate = total > 0 ? Math.round((present / total) * 100) : 0;
 
@@ -154,7 +185,7 @@ export default function DashboardPage() {
         rate,
       };
     });
-  }, [departments, employees, recentCheckins]);
+  }, [departments, employees, liveAttendanceStatus]);
 
   // ── Filtered Live Punch Stream ──
   const filteredPunches = useMemo(() => {
@@ -168,8 +199,8 @@ export default function DashboardPage() {
       if (!matchesSearch) return false;
 
       if (punchFilter === 'ALL') return true;
-      if (punchFilter === 'ON_TIME') return chk.status === 'ON_TIME' || chk.status === 'Present';
-      if (punchFilter === 'LATE') return chk.status === 'LATE' || chk.status.includes('Late');
+      if (punchFilter === 'PRESENT') return chk.status === 'PRESENT' || chk.status === 'IN_PROGRESS';
+      if (punchFilter === 'REVIEW') return chk.status === 'REQUIRES_HR_REVIEW';
       if (punchFilter === 'OVERTIME') return chk.isOvertime || chk.status === 'OVERTIME';
 
       return true;
@@ -225,7 +256,7 @@ export default function DashboardPage() {
     setSelectedSessionId(null);
     setAttForm({
       employee_code: employees[0]?.employee_code || '',
-      status: 'ON_TIME',
+      status: 'PRESENT',
       check_in_time: new Date().toISOString().slice(0, 16),
       check_out_time: '',
     });
@@ -237,7 +268,7 @@ export default function DashboardPage() {
     setSelectedSessionId(chk.id);
     setAttForm({
       employee_code: chk.employee_code,
-      status: chk.status || 'ON_TIME',
+      status: chk.status || 'PRESENT',
       check_in_time: new Date().toISOString().slice(0, 16),
       check_out_time: '',
     });
@@ -381,13 +412,13 @@ export default function DashboardPage() {
 
           {/* 3. Late / Absent Count */}
           <StatCard
-            title="Late / Absent Count"
-            value={lateAbsentCount}
+            title="Review / Absent Count"
+            value={reviewAbsentCount}
             icon={<ClockAlert size={22} />}
-            trend={`${lateCount} late records`}
+            trend={`${reviewCount} records need review`}
             trendUp={false}
             variant="warning"
-            badge={<Badge variant="warning">{lateCount} Late · {absentOnly} Absent</Badge>}
+            badge={<Badge variant="warning">{reviewCount} Review · {absentOnly} Absent</Badge>}
             subtitle="Real-time shift tracking"
           />
 
@@ -517,17 +548,17 @@ export default function DashboardPage() {
               </button>
               <button
                 type="button"
-                className={`punch-tab-btn ${punchFilter === 'ON_TIME' ? 'punch-tab-btn--active' : ''}`}
-                onClick={() => setPunchFilter('ON_TIME')}
+                className={`punch-tab-btn ${punchFilter === 'PRESENT' ? 'punch-tab-btn--active' : ''}`}
+                onClick={() => setPunchFilter('PRESENT')}
               >
-                On Time
+                Present / Active
               </button>
               <button
                 type="button"
-                className={`punch-tab-btn ${punchFilter === 'LATE' ? 'punch-tab-btn--active' : ''}`}
-                onClick={() => setPunchFilter('LATE')}
+                className={`punch-tab-btn ${punchFilter === 'REVIEW' ? 'punch-tab-btn--active' : ''}`}
+                onClick={() => setPunchFilter('REVIEW')}
               >
-                Late
+                Needs Review
               </button>
               <button
                 type="button"
@@ -546,7 +577,7 @@ export default function DashboardPage() {
                 <tr>
                   <th className="dt__th">Worker</th>
                   <th className="dt__th">Employee Code</th>
-                  <th className="dt__th">Timestamp</th>
+                  <th className="dt__th">Check-in / Check-out</th>
                   <th className="dt__th">Shift</th>
                   <th className="dt__th">Punch Source</th>
                   <th className="dt__th">Terminal / Gate</th>
@@ -563,8 +594,22 @@ export default function DashboardPage() {
                   </tr>
                 ) : (
                   filteredPunches.map((chk) => {
-                    const isLate = chk.status === 'LATE' || chk.status.includes('Late');
                     const isOt = chk.isOvertime || chk.status === 'OVERTIME';
+                    const statusLabel = {
+                      PRESENT: 'Present',
+                      IN_PROGRESS: 'Checked in',
+                      HALF_DAY: 'Half day',
+                      ABSENT: 'Absent',
+                      ON_LEAVE: 'On leave',
+                      REQUIRES_HR_REVIEW: 'Needs review',
+                    }[chk.status] || chk.status;
+                    const statusVariant = chk.status === 'ABSENT'
+                      ? 'danger'
+                      : ['IN_PROGRESS', 'ON_LEAVE'].includes(chk.status)
+                        ? 'info'
+                        : chk.status === 'REQUIRES_HR_REVIEW'
+                          ? 'warning'
+                          : 'success';
 
                     return (
                       <tr key={chk.id} className="dt__row">
@@ -584,9 +629,12 @@ export default function DashboardPage() {
                           <span className="emp-code-text">{chk.employee_code}</span>
                         </td>
 
-                        {/* 3. Timestamp */}
+                        {/* 3. Check-in and check-out times */}
                         <td className="dt__td" style={{ fontFamily: 'var(--font-mono)', fontSize: '12px', fontWeight: 500 }}>
-                          {chk.time}
+                          <div>In: {formatPunchTime(chk.checkInTime)}</div>
+                          <div style={{ color: 'var(--color-text-muted)', marginTop: '3px' }}>
+                            Out: {formatPunchTime(chk.checkOutTime)}
+                          </div>
                         </td>
 
                         {/* 4. Shift */}
@@ -609,21 +657,9 @@ export default function DashboardPage() {
 
                         {/* 7. Status Badge */}
                         <td className="dt__td">
-                          {isOt ? (
-                            <Badge variant="warning">
-                              <AlertTriangle size={11} style={{ marginRight: '4px' }} />
-                              Overtime
-                            </Badge>
-                          ) : isLate ? (
-                            <Badge variant="danger">
-                              Late
-                            </Badge>
-                          ) : (
-                            <Badge variant="success">
-                              <CheckCircle2 size={11} style={{ marginRight: '4px' }} />
-                              On Time
-                            </Badge>
-                          )}
+                          <Badge variant={isOt ? 'warning' : statusVariant}>
+                            {isOt ? 'Overtime' : statusLabel}
+                          </Badge>
                         </td>
 
                         {/* 8. HR Actions */}
@@ -746,8 +782,8 @@ export default function DashboardPage() {
                 value={newEmployee.salary_type}
                 onChange={(e) => setNewEmployee({ ...newEmployee, salary_type: e.target.value })}
                 options={[
-                  { value: 'Hourly', label: 'Hourly Wage ($/hr)' },
-                  { value: 'Monthly', label: 'Monthly Fixed Salary' },
+                  { value: 'Hourly', label: 'Hourly Wage (₹/hr)' },
+                  { value: 'Monthly', label: 'Monthly Fixed Salary (₹/month)' },
                 ]}
               />
             </div>
@@ -755,7 +791,7 @@ export default function DashboardPage() {
             <div className="quick-add-form__row">
               <FormInput
                 id="modal-emp-salary"
-                label="Base Compensation Rate"
+                label={newEmployee.salary_type === 'Hourly' ? 'Hourly Wage (₹/hour)' : 'Monthly Salary (₹/month)'}
                 placeholder="e.g. 28.50"
                 type="number"
                 step="0.5"
@@ -838,11 +874,11 @@ export default function DashboardPage() {
                   onChange={(e) => setAttForm({ ...attForm, status: e.target.value })}
                   required
                 >
-                  <option value="ON_TIME">Present / On Time</option>
-                  <option value="LATE">Late Arrival</option>
+                  <option value="PRESENT">Present</option>
                   <option value="HALF_DAY">Half Day</option>
-                  <option value="OVERTIME">Overtime</option>
                   <option value="ABSENT">Mark Absent</option>
+                  <option value="ON_LEAVE">On Leave</option>
+                  <option value="REQUIRES_HR_REVIEW">Requires HR Review</option>
                 </select>
               </div>
             </div>

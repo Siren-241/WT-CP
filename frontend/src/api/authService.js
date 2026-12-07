@@ -1,5 +1,6 @@
 import api from './axiosInstance';
 import { ROLES } from '@config/roles';
+import { ENV } from '@config/env';
 
 /**
  * Creates a valid base64-encoded mock JWT payload for offline / dev demo testing.
@@ -55,7 +56,7 @@ const authService = {
       };
     } catch (error) {
       // If error is from an actual backend response (e.g. 401 Invalid credentials, 400), propagate it!
-      if (error.response?.data) {
+      if (error.response?.data || !ENV.USE_MOCKS) {
         throw error;
       }
 

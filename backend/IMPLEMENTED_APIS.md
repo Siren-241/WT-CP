@@ -1140,3 +1140,23 @@ Manually terminate active Web or Mobile attendance session. Executes automatic r
 }
 ```
 
+---
+
+### Reporting, Leave & Calendar
+
+These management endpoints require an authenticated `HR_MANAGER` or `SUPER_ADMIN` token.
+
+* `GET /api/v1/attendance/live-status` returns active open sessions for today, grouped by department.
+* `GET /api/v1/attendance/records` filters by date range, department, and employee code. JSON is paginated (`page`, default `1`; `limit`, default `50`, max `100`). CSV (`format=csv` or exact `Accept: text/csv`) exports all matching rows and ignores page limits.
+* `GET /api/v1/attendance/leaves` returns paginated leave records overlapping the requested date range.
+* `POST /api/v1/attendance/leaves` records `SICK`, `ANNUAL`, `CASUAL`, or `UNPAID` leave. Invalid/reversed dates and overlapping leave are rejected; matching `ABSENT` attendance sessions are changed to `ON_LEAVE` in the same transaction.
+* `GET /api/v1/calendar/holidays?year=YYYY&month=M` returns Sundays, nationwide Indian central gazetted holidays, and factory holidays stored in PostgreSQL. National dates are sourced from the [India holidays API](https://api.dharun.dev/docs/holidays).
+* `POST /api/v1/calendar/holidays` saves a manual factory holiday in PostgreSQL; a date can have one manual entry.
+
+### Windows Hello attendance terminal
+
+* `GET /api/v1/webauthn/enrollments` returns active employee enrollment status (`HR_MANAGER` / `SUPER_ADMIN`).
+* `POST /api/v1/webauthn/registration/options` and `/registration/verify` create and verify one Windows Hello passkey per employee; both require HR/Admin authentication.
+* `POST /api/v1/webauthn/authentication/options` and `/authentication/verify` provide public, discoverable-credential authentication for `/attendance/terminal`. A verified assertion identifies the employee and toggles check-in/check-out; no employee selector is used.
+* Challenges expire after five minutes and are consumed once. The server stores public credential material and counters, never biometric templates. Windows Hello user verification may use a configured biometric or device PIN.
+

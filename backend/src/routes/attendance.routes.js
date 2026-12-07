@@ -6,6 +6,10 @@ import {
   getRecentAttendance,
   recordManualAttendance,
   updateAttendanceSession,
+  getLiveAttendanceStatus,
+  getAttendanceRecords,
+  getEmployeeLeaves,
+  createEmployeeLeave,
 } from "../controllers/attendance.controller.js";
 import { verifyJWT, authorizeRoles } from "../middlewares/auth.middleware.js";
 import { upload } from "../middlewares/upload.middleware.js";
@@ -17,6 +21,26 @@ const router = Router();
 router.use(verifyJWT);
 
 router.get("/recent", getRecentAttendance);
+router.get(
+  "/live-status",
+  authorizeRoles(USER_ROLES.SUPER_ADMIN, USER_ROLES.HR_MANAGER),
+  getLiveAttendanceStatus
+);
+router.get(
+  "/records",
+  authorizeRoles(USER_ROLES.SUPER_ADMIN, USER_ROLES.HR_MANAGER),
+  getAttendanceRecords
+);
+router.get(
+  "/leaves",
+  authorizeRoles(USER_ROLES.SUPER_ADMIN, USER_ROLES.HR_MANAGER),
+  getEmployeeLeaves
+);
+router.post(
+  "/leaves",
+  authorizeRoles(USER_ROLES.SUPER_ADMIN, USER_ROLES.HR_MANAGER),
+  createEmployeeLeave
+);
 router.post("/verify-face", upload.single("image"), verifyFace);
 router.post("/ping", recordPings);
 router.post("/check-out", checkOut);

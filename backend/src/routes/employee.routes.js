@@ -19,7 +19,10 @@ router.use(verifyJWT);
 
 router
   .route("/")
-  .get(getAllEmployees)
+  .get(
+    authorizeRoles(USER_ROLES.SUPER_ADMIN, USER_ROLES.HR_MANAGER),
+    getAllEmployees
+  )
   .post(
     authorizeRoles(USER_ROLES.SUPER_ADMIN, USER_ROLES.HR_MANAGER),
     createEmployee
@@ -40,7 +43,6 @@ router
 router
   .route("/:employeeCode/biometrics")
   .post(
-    authorizeRoles(USER_ROLES.SUPER_ADMIN, USER_ROLES.HR_MANAGER),
     upload.single("image"),
     uploadEmployeeBiometrics
   )

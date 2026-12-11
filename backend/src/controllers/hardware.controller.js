@@ -4,7 +4,11 @@ import { ApiResponse } from "../utils/ApiResponse.js";
 import { EmployeeModel } from "../models/employee.model.js";
 import { ShiftModel } from "../models/shift.model.js";
 import { AttendanceModel } from "../models/attendance.model.js";
-import { truncateEarlyArrival, calculateShiftAttendance } from "../utils/attendance.js";
+import {
+  getPlantISODate,
+  truncateEarlyArrival,
+  calculateShiftAttendance,
+} from "../utils/attendance.js";
 
 /**
  * @route   POST /api/v1/hardware/biometric-punch
@@ -94,8 +98,53 @@ export const recordBiometricPunch = asyncHandler(async (req, res) => {
       );
     }
 
+    const attendanceDate = getPlantISODate(punchTime);
+
+    const approvedLeaveToday = await AttendanceModel.hasApprovedLeaveOnDate(
+      cleanEmployeeCode,
+      attendanceDate
+    );
+    if (approvedLeaveToday) {
+      throw new ApiError(
+        409,
+        `Check-in blocked: employee has an approved ${approvedLeaveToday.leave_type} leave on ${attendanceDate}.`
+      );
+    }
+
+    const existingToday = await AttendanceModel.findSessionByEmployeeAndDate(
+      cleanEmployeeCode,
+      attendanceDate
+    );
+    if (existingToday) {
+      if (existingToday.status === "ON_LEAVE") {
+        throw new ApiError(409, `Check-in blocked: employee is ON_LEAVE on ${attendanceDate}.`);
+      }
+      if (existingToday.status === "ABSENT" && existingToday.check_out_time === null) {
+        throw new ApiError(
+          409,
+          `Attendance for ${attendanceDate} is marked ABSENT. Contact HR to reopen.`
+        );
+      }
+
+      const priorWorkedMinutes =
+        (Number(existingToday.total_regular_minutes) || 0) +
+        (Number(existingToday.total_overtime_minutes) || 0);
+      const resumed = await AttendanceModel.resumeSession(existingToday.id, {
+        checkInTime: punchTime.toISOString(),
+        source: "HARDWARE",
+        priorRegularMinutes: priorWorkedMinutes,
+      });
+
+      return res.status(200).json(
+        new ApiResponse(
+          200,
+          { sessionId: resumed.id, resumed: true, priorWorkedMinutes },
+          "Attendance session resumed successfully"
+        )
+      );
+    }
+
     // 4. Early Arrival Truncation: Check-in timestamps recorded prior to official shift start time are truncated
-    const attendanceDate = punchTime.toISOString().split("T")[0];
     const effectiveCheckInTime = shift?.start_time
       ? truncateEarlyArrival(punchTime, shift.start_time, attendanceDate)
       : punchTime;
@@ -127,11 +176,21 @@ export const recordBiometricPunch = asyncHandler(async (req, res) => {
       );
     }
 
-    // Calculate regular and overtime minutes based on shift
-    const { totalRegularMinutes, totalOvertimeMinutes, status } = calculateShiftAttendance(
+    // Calculate regular and overtime minutes based on shift + prior segments
+    const priorWorkedMinutes =
+      (Number(openSession.total_regular_minutes) || 0) +
+      (Number(openSession.total_overtime_minutes) || 0);
+    const {
+      totalRegularMinutes,
+      totalOvertimeMinutes,
+      status,
+      needsHrReview,
+      hrReviewReason,
+    } = calculateShiftAttendance(
       openSession.check_in_time,
       punchTime,
-      shift
+      shift,
+      priorWorkedMinutes
     );
 
     const updatedSession = await AttendanceModel.updateSessionCheckOut(openSession.id, {
@@ -139,6 +198,8 @@ export const recordBiometricPunch = asyncHandler(async (req, res) => {
       totalRegularMinutes,
       totalOvertimeMinutes,
       status,
+      needsHrReview,
+      hrReviewReason,
     });
 
     return res.status(200).json(

@@ -26,6 +26,7 @@ export const ROUTES = {
     DEPARTMENT_FORM:    '/hr/departments/:id?',
     SHIFTS:             '/hr/shifts',
     SHIFT_ASSIGN:       '/hr/shifts/:id/assign',
+    ATTENDANCE:         '/hr/attendance',
     LEAVES:             '/hr/leaves',
     EXPORT:             '/hr/export',
     PASSKEYS:           '/hr/passkeys',

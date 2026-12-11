@@ -16,11 +16,12 @@ const attendanceService = {
     return response.data?.data ?? response.data;
   },
 
-  /** GET /attendance/records with database-side filters and pagination */
+  /** GET /attendance/records with database-side filters, sorting, and pagination */
   getRecords: async (params = {}) => {
     const response = await api.get('/attendance/records', { params });
     return {
       data: response.data?.data ?? [],
+      flaggedCount: response.data?.flaggedCount ?? 0,
       pagination: response.data?.pagination ?? {
         totalRecords: 0,
         currentPage: 1,
@@ -55,6 +56,18 @@ const attendanceService = {
   /** POST /attendance/leaves */
   createLeave: async (payload) => {
     const response = await api.post('/attendance/leaves', payload);
+    return response.data?.data ?? response.data;
+  },
+
+  /** PATCH /attendance/leaves/:leaveId/review */
+  reviewLeave: async (leaveId, payload) => {
+    const response = await api.patch(`/attendance/leaves/${encodeURIComponent(leaveId)}/review`, payload);
+    return response.data?.data ?? response.data;
+  },
+
+  /** DELETE /attendance/leaves/:leaveId */
+  deleteLeave: async (leaveId) => {
+    const response = await api.delete(`/attendance/leaves/${encodeURIComponent(leaveId)}`);
     return response.data?.data ?? response.data;
   },
 

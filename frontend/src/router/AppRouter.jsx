@@ -26,6 +26,7 @@ import DepartmentFormPage    from '@pages/hr/departments/DepartmentFormPage';
 import ShiftListPage         from '@pages/hr/shifts/ShiftListPage';
 import ShiftAssignPage       from '@pages/hr/shifts/ShiftAssignPage';
 import LeaveCalendarPage     from '@pages/hr/leaves/LeaveCalendarPage';
+import AttendanceManagementPage from '@pages/hr/attendance/AttendanceManagementPage';
 import ExportPage            from '@pages/hr/export/ExportPage';
 import AttendanceTerminalPage from '@pages/attendance/AttendanceTerminalPage';
 import EmployeePasskeyEnrollmentPage from '@pages/hr/EmployeePasskeyEnrollmentPage';
@@ -81,6 +82,7 @@ const router = createBrowserRouter([
               { path: ROUTES.HR.SHIFTS,                element: <ShiftListPage /> },
               { path: ROUTES.HR.PASSKEYS,              element: <EmployeePasskeyEnrollmentPage /> },
               { path: ROUTES.HR.LEAVES,                element: <LeaveCalendarPage /> },
+              { path: ROUTES.HR.ATTENDANCE,            element: <AttendanceManagementPage /> },
               { path: '/hr/shifts/calendar',           element: <Navigate to={ROUTES.HR.SHIFTS} replace /> },
               { path: ROUTES.HR.SHIFT_ASSIGN,          element: <ShiftAssignPage /> },
               { path: ROUTES.HR.EXPORT,                element: <ExportPage /> },

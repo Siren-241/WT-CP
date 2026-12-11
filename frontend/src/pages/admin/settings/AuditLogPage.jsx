@@ -18,7 +18,7 @@ function formatEventType(eventType) {
 
 export default function AuditLogPage() {
   const { notify } = useNotification();
-  const { recentCheckins, employees, syncWithBackend } = useAttendanceSystem();
+  const { recentCheckins, employees } = useAttendanceSystem();
   const [search, setSearch] = useState('');
   const [actionFilter, setActionFilter] = useState('');
 

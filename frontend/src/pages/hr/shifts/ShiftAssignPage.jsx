@@ -12,7 +12,7 @@ import Avatar from '@components/common/Avatar';
 import Badge from '@components/common/Badge';
 import FormActions from '@components/forms/FormActions';
 import { normalizeShiftCode, normalizeDepartmentCode, getDepartmentName } from '@config/factoryConfig';
-import { Search, Building2, Filter, Users, Clock, CheckSquare, Square } from 'lucide-react';
+import { Search, Building2, Clock, CheckSquare, Square } from 'lucide-react';
 import './ShiftAssignPage.css';
 
 export default function ShiftAssignPage() {

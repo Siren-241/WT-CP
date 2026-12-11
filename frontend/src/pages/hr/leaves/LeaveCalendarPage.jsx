@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
-import { CalendarDays, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { CalendarDays, Check, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react';
 import attendanceService from '@api/attendanceService';
 import calendarService from '@api/calendarService';
 import { useAttendanceSystem } from '@context/AttendanceSystemContext';
 import { useNotification } from '@context/NotificationContext';
 import { parseApiError } from '@utils/errorHandler';
+import Badge from '@components/common/Badge';
 import Card from '@components/common/Card';
 import './LeaveCalendarPage.css';
 
@@ -55,6 +56,10 @@ export default function LeaveCalendarPage() {
   const [selectedDate, setSelectedDate] = useState(() => toDateString(new Date()));
   const [holidays, setHolidays] = useState([]);
   const [leaves, setLeaves] = useState([]);
+  const [allLeaves, setAllLeaves] = useState([]);
+  const [reviewFilter, setReviewFilter] = useState('PENDING');
+  const [reviewNotes, setReviewNotes] = useState({});
+  const [reviewingId, setReviewingId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [calendarError, setCalendarError] = useState('');
   const [leavesError, setLeavesError] = useState('');
@@ -71,8 +76,7 @@ export default function LeaveCalendarPage() {
     leaveType: 'ANNUAL',
   });
 
-  useEffect(() => {
-    let cancelled = false;
+  const loadLeavesAndCalendar = useCallback(() => {
     const year = month.getFullYear();
     const monthNumber = month.getMonth() + 1;
     const startDate = `${year}-${String(monthNumber).padStart(2, '0')}-01`;
@@ -81,13 +85,11 @@ export default function LeaveCalendarPage() {
     setLoading(true);
     setCalendarError('');
     setLeavesError('');
-    setHolidays([]);
-    setLeaves([]);
-    Promise.allSettled([
+    return Promise.allSettled([
       calendarService.getHolidays(year, monthNumber),
       getMonthLeaves(startDate, endDate),
-    ]).then(([holidayResult, leaveResult]) => {
-      if (cancelled) return;
+      attendanceService.getLeaves({ page: 1, limit: 100 }),
+    ]).then(([holidayResult, leaveResult, queueResult]) => {
       if (holidayResult.status === 'fulfilled') {
         setHolidays(holidayResult.value);
       } else {
@@ -98,20 +100,36 @@ export default function LeaveCalendarPage() {
       } else {
         setLeavesError(parseApiError(leaveResult.reason));
       }
+      if (queueResult.status === 'fulfilled') {
+        setAllLeaves(queueResult.value.data || []);
+      }
     }).finally(() => {
-      if (!cancelled) setLoading(false);
+      setLoading(false);
     });
-
-    return () => {
-      cancelled = true;
-    };
   }, [month]);
+
+  useEffect(() => {
+    loadLeavesAndCalendar();
+  }, [loadLeavesAndCalendar]);
 
   const calendarDays = useMemo(() => getMonthDays(month), [month]);
   const selectedHolidays = holidays.filter((holiday) => holiday.holidayDate === selectedDate);
   const selectedLeaves = leaves.filter(
-    (leave) => leave.startDate <= selectedDate && leave.endDate >= selectedDate
+    (leave) =>
+      leave.startDate <= selectedDate &&
+      leave.endDate >= selectedDate &&
+      String(leave.status || 'APPROVED').toUpperCase() !== 'REJECTED'
   );
+  const pendingCount = useMemo(
+    () => allLeaves.filter((l) => String(l.status || '').toUpperCase() === 'PENDING').length,
+    [allLeaves]
+  );
+  const filteredQueue = useMemo(() => {
+    if (reviewFilter === 'ALL') return allLeaves;
+    return allLeaves.filter(
+      (l) => String(l.status || 'APPROVED').toUpperCase() === reviewFilter
+    );
+  }, [allLeaves, reviewFilter]);
   const monthLabel = month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
 
   function moveMonth(amount) {
@@ -153,10 +171,34 @@ export default function LeaveCalendarPage() {
       const targetDate = new Date(`${leaveForm.startDate}T00:00:00`);
       setSelectedDate(leaveForm.startDate);
       setMonth(new Date(targetDate.getFullYear(), targetDate.getMonth(), 1));
+      await loadLeavesAndCalendar();
     } catch (error) {
       notify.error(parseApiError(error));
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleReviewLeave(leave, nextStatus) {
+    setReviewingId(leave.id);
+    try {
+      await attendanceService.reviewLeave(leave.id, {
+        status: nextStatus,
+        reviewNote: reviewNotes[leave.id] || '',
+      });
+      notify.success(
+        `Leave request ${nextStatus === 'APPROVED' ? 'approved' : 'rejected'} for ${leave.firstName || leave.employeeCode}.`
+      );
+      setReviewNotes((prev) => {
+        const next = { ...prev };
+        delete next[leave.id];
+        return next;
+      });
+      await loadLeavesAndCalendar();
+    } catch (error) {
+      notify.error(parseApiError(error));
+    } finally {
+      setReviewingId(null);
     }
   }
 
@@ -230,7 +272,10 @@ export default function LeaveCalendarPage() {
               const date = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
               const dayHolidays = holidays.filter((holiday) => holiday.holidayDate === date);
               const dayLeaves = leaves.filter(
-                (leave) => leave.startDate <= date && leave.endDate >= date
+                (leave) =>
+                  leave.startDate <= date &&
+                  leave.endDate >= date &&
+                  String(leave.status || 'APPROVED').toUpperCase() !== 'REJECTED'
               );
               const isSunday = new Date(month.getFullYear(), month.getMonth(), day).getDay() === 0;
               return (
@@ -252,15 +297,18 @@ export default function LeaveCalendarPage() {
                         {holiday.description}
                       </span>
                     ))}
-                    {dayLeaves.slice(0, dayHolidays.length ? 1 : 2).map((leave) => (
-                      <span
-                        key={leave.id}
-                        className="leave-calendar__event leave-calendar__event--leave"
-                        title={`${leave.firstName} ${leave.lastName} · ${leave.leaveType}`}
-                      >
-                        {leave.firstName} {leave.lastName}
-                      </span>
-                    ))}
+                    {dayLeaves.slice(0, dayHolidays.length ? 1 : 2).map((leave) => {
+                      const isPending = String(leave.status || '').toUpperCase() === 'PENDING';
+                      return (
+                        <span
+                          key={leave.id}
+                          className={`leave-calendar__event ${isPending ? 'leave-calendar__event--leave-pending' : 'leave-calendar__event--leave'}`}
+                          title={`${leave.firstName} ${leave.lastName} · ${leave.leaveType} (${leave.status || 'APPROVED'})`}
+                        >
+                          {leave.firstName} {leave.lastName}
+                        </span>
+                      );
+                    })}
                     {dayHolidays.length + dayLeaves.length > 2 && (
                       <span className="leave-calendar__more">
                         +{dayHolidays.length + dayLeaves.length - 2} more
@@ -422,7 +470,9 @@ export default function LeaveCalendarPage() {
                   <span className="leave-detail-dot leave-detail-dot--leave" />
                   <div>
                     <strong>{leave.firstName} {leave.lastName}</strong>
-                    <span>{leave.employeeCode} · {leave.leaveType}</span>
+                    <span>
+                      {leave.employeeCode} · {leave.leaveType} · {leave.status || 'APPROVED'}
+                    </span>
                   </div>
                 </div>
               ))}
@@ -430,6 +480,148 @@ export default function LeaveCalendarPage() {
           </Card>
         </div>
       </div>
+
+      {/* ── HR Leave Request Review Section ─────────────────── */}
+      <Card padding="none" className="leave-review-card">
+        <div className="leave-review-header">
+          <div>
+            <h2>Leave Requests &amp; HR Approval</h2>
+            <p>Review incoming employee leave requests and accept or reject with decision notes.</p>
+          </div>
+
+          <div className="leave-review-tabs" role="tablist" aria-label="Filter leave requests by status">
+            {[
+              { id: 'PENDING', label: 'Pending', count: pendingCount },
+              { id: 'APPROVED', label: 'Approved' },
+              { id: 'REJECTED', label: 'Rejected' },
+              { id: 'ALL', label: 'All' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={reviewFilter === tab.id}
+                className={`leave-review-tab${reviewFilter === tab.id ? ' leave-review-tab--active' : ''}`}
+                onClick={() => setReviewFilter(tab.id)}
+              >
+                <span>{tab.label}</span>
+                {tab.count > 0 && <span className="leave-review-count">{tab.count}</span>}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="table-responsive">
+          <table className="dt">
+            <thead className="dt__head">
+              <tr>
+                <th className="dt__th">Employee</th>
+                <th className="dt__th">Dates</th>
+                <th className="dt__th">Type</th>
+                <th className="dt__th">Paid Leaves Taken</th>
+                <th className="dt__th">Reason</th>
+                <th className="dt__th">Status</th>
+                <th className="dt__th">HR Note / Decision</th>
+                <th className="dt__th" style={{ textAlign: 'right' }}>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredQueue.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="dt__empty">
+                    No {reviewFilter === 'ALL' ? '' : `${reviewFilter.toLowerCase()} `}leave requests found.
+                  </td>
+                </tr>
+              ) : filteredQueue.map((leave) => {
+                const st = String(leave.status || 'APPROVED').toUpperCase();
+                const isPending = st === 'PENDING';
+                const busy = reviewingId === leave.id;
+                const badgeVariant = st === 'APPROVED' ? 'success' : st === 'REJECTED' ? 'danger' : 'warning';
+                const paidDaysTaken = Number(leave.paidLeavesTaken ?? 0);
+                const days = Math.max(
+                  1,
+                  Math.floor(
+                    (new Date(`${leave.endDate}T00:00:00Z`) - new Date(`${leave.startDate}T00:00:00Z`)) /
+                      86400000
+                  ) + 1
+                );
+
+                return (
+                  <tr key={leave.id} className="dt__row">
+                    <td className="dt__td">
+                      <strong>{[leave.firstName, leave.lastName].filter(Boolean).join(' ') || leave.employeeCode}</strong>
+                      <div className="font-mono" style={{ fontSize: '11px', color: 'var(--color-text-muted)' }}>
+                        {leave.employeeCode}
+                      </div>
+                    </td>
+                    <td className="dt__td font-mono">
+                      <div>{leave.startDate} to {leave.endDate}</div>
+                      <div style={{ fontSize: '11px', color: 'var(--color-text-muted)' }}>
+                        {days} {days === 1 ? 'day' : 'days'}
+                      </div>
+                    </td>
+                    <td className="dt__td">
+                      <Badge variant="default">{leave.leaveType}</Badge>
+                    </td>
+                    <td className="dt__td font-mono" style={{ whiteSpace: 'nowrap' }}>
+                      <Badge variant={paidDaysTaken > 0 ? 'info' : 'default'}>
+                        {paidDaysTaken} {paidDaysTaken === 1 ? 'day' : 'days'} YTD
+                      </Badge>
+                    </td>
+                    <td className="dt__td" style={{ maxWidth: '240px' }}>
+                      {leave.reason || '—'}
+                    </td>
+                    <td className="dt__td">
+                      <Badge variant={badgeVariant}>{st}</Badge>
+                    </td>
+                    <td className="dt__td">
+                      {isPending ? (
+                        <input
+                          type="text"
+                          className="form-input leave-review-note-input"
+                          placeholder="Optional decision note"
+                          value={reviewNotes[leave.id] || ''}
+                          onChange={(e) =>
+                            setReviewNotes((prev) => ({ ...prev, [leave.id]: e.target.value }))
+                          }
+                        />
+                      ) : (
+                        <span style={{ fontSize: '12px', color: 'var(--color-text-secondary)' }}>
+                          {leave.reviewNote || (leave.reviewedBy ? `Reviewed by ${leave.reviewedBy}` : '—')}
+                        </span>
+                      )}
+                    </td>
+                    <td className="dt__td" style={{ textAlign: 'right' }}>
+                      {isPending ? (
+                        <div className="leave-review-actions">
+                          <button
+                            type="button"
+                            className="btn btn--primary btn--sm"
+                            disabled={busy}
+                            onClick={() => handleReviewLeave(leave, 'APPROVED')}
+                          >
+                            <Check size={14} /> Accept
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn--danger btn--sm"
+                            disabled={busy}
+                            onClick={() => handleReviewLeave(leave, 'REJECTED')}
+                          >
+                            <X size={14} /> Reject
+                          </button>
+                        </div>
+                      ) : (
+                        <span style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}>Processed</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </Card>
     </div>
   );
 }

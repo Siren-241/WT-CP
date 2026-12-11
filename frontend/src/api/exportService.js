@@ -25,6 +25,30 @@ const exportService = {
     });
     downloadFile(response.data, 'employees.pdf', 'application/pdf');
   },
+
+  /**
+   * GET /payroll/summary?format=xlsx
+   * Triggers a browser download of the multi-sheet monthly Excel workbook.
+   */
+  exportMonthlySummaryXlsx: async ({ month, year, departmentCode } = {}) => {
+    const params = { month, year, format: 'xlsx' };
+    if (departmentCode) params.departmentCode = departmentCode;
+    const response = await api.get('/payroll/summary', {
+      params,
+      responseType: 'blob',
+      headers: {
+        Accept: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      },
+    });
+    const pad = (n) => String(n).padStart(2, '0');
+    const fileName = `payroll-summary-${year}-${pad(month)}.xlsx`;
+    downloadFile(
+      response.data,
+      fileName,
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    );
+    return fileName;
+  },
 };
 
 export default exportService;

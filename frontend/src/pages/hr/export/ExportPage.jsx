@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Download, Search } from 'lucide-react';
+import { Download, FileSpreadsheet, Search } from 'lucide-react';
 import attendanceService from '@api/attendanceService';
+import exportService from '@api/exportService';
 import { useAttendanceSystem } from '@context/AttendanceSystemContext';
 import { downloadFile } from '@utils/downloadFile';
 import { parseApiError } from '@utils/errorHandler';
@@ -37,6 +38,10 @@ export default function ExportPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [exporting, setExporting] = useState(false);
+  const [exportingXlsx, setExportingXlsx] = useState(false);
+  const now = new Date();
+  const [summaryMonth, setSummaryMonth] = useState(now.getMonth() + 1);
+  const [summaryYear, setSummaryYear] = useState(now.getFullYear());
 
   useEffect(() => {
     let cancelled = false;
@@ -83,6 +88,22 @@ export default function ExportPage() {
     }
   }
 
+  async function exportExcelSummary() {
+    setExportingXlsx(true);
+    setError('');
+    try {
+      await exportService.exportMonthlySummaryXlsx({
+        month: summaryMonth,
+        year: summaryYear,
+        departmentCode: filters.departmentCode || undefined,
+      });
+    } catch (requestError) {
+      setError(parseApiError(requestError));
+    } finally {
+      setExportingXlsx(false);
+    }
+  }
+
   return (
     <div className="export-page animate-fade-in">
       <div className="export-page__header">
@@ -102,6 +123,52 @@ export default function ExportPage() {
           <Download size={16} /> {exporting ? 'Preparing CSV…' : 'Export all matching CSV'}
         </button>
       </div>
+
+      <Card className="export-xlsx-card">
+        <div className="export-xlsx-info">
+          <h2>Monthly Payroll &amp; Attendance Summary (.xlsx)</h2>
+          <p>
+            Downloads a multi-sheet Excel workbook with per-employee present/half/absent days, paid &amp; unpaid leaves, regular/overtime hours, and calculated net salary.
+          </p>
+        </div>
+        <div className="export-xlsx-controls">
+          <label className="form-field">
+            <span className="form-label">Month</span>
+            <select
+              className="form-input form-select"
+              value={summaryMonth}
+              onChange={(e) => setSummaryMonth(Number(e.target.value))}
+            >
+              {Array.from({ length: 12 }, (_, idx) => (
+                <option key={idx + 1} value={idx + 1}>
+                  {new Date(2026, idx, 1).toLocaleDateString(undefined, { month: 'long' })}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="form-field">
+            <span className="form-label">Year</span>
+            <select
+              className="form-input form-select"
+              value={summaryYear}
+              onChange={(e) => setSummaryYear(Number(e.target.value))}
+            >
+              {[now.getFullYear() - 1, now.getFullYear(), now.getFullYear() + 1].map((yr) => (
+                <option key={yr} value={yr}>{yr}</option>
+              ))}
+            </select>
+          </label>
+          <button
+            type="button"
+            className="btn btn--primary"
+            onClick={exportExcelSummary}
+            disabled={exportingXlsx}
+          >
+            <FileSpreadsheet size={16} />
+            {exportingXlsx ? 'Generating Excel…' : 'Export Summarized Excel'}
+          </button>
+        </div>
+      </Card>
 
       <Card className="export-filter-card">
         <form className="export-filters-grid" onSubmit={applyFilters}>

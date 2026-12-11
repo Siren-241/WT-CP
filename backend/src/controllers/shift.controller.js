@@ -142,10 +142,11 @@ const findShiftByIdOrName = async (idOrName) => {
       updated_at
     FROM shifts 
     WHERE LOWER(shift_name) = LOWER($1) 
-       OR LOWER(shift_name) LIKE LOWER($2)
+       OR LOWER(shift_name) LIKE LOWER($2) ESCAPE '\'
     LIMIT 1;
   `;
-  const res = await query(text, [idOrName, `%${idOrName}%`]);
+  const escapedName = String(idOrName).replace(/[\\%_]/g, "\\$&");
+  const res = await query(text, [idOrName, `%${escapedName}%`]);
   return res.rows[0] || null;
 };
 

@@ -3,7 +3,6 @@ import { useAttendanceSystem } from '@context/AttendanceSystemContext';
 import { useNotification } from '@context/NotificationContext';
 import {
   getDepartmentPrefix,
-  getNextDepartmentEmployeeCode,
   normalizeDepartmentCode,
 } from '@config/factoryConfig';
 import Modal from '@components/feedback/Modal';

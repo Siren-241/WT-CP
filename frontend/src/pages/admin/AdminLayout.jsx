@@ -9,8 +9,6 @@ import {
   CalendarDays,
   FileSpreadsheet,
   SlidersHorizontal,
-  ShieldAlert,
-  UserCheck,
 } from 'lucide-react';
 
 const ADMIN_NAV = [

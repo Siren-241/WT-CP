@@ -50,19 +50,25 @@ router.get(
       "Created At",
     ];
 
+function escapeCsvCell(value) {
+  const text = value === null || value === undefined ? "" : String(value);
+  const safeText = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+  return `"${safeText.replace(/"/g, '""')}"`;
+}
+
     const rows = result.rows.map((row) => [
-      `"${row.employee_code || ""}"`,
-      `"${row.first_name || ""}"`,
-      `"${row.last_name || ""}"`,
-      `"${row.email || ""}"`,
-      `"${row.phone || ""}"`,
-      `"${row.role || ""}"`,
-      `"${row.department_name || row.department_code || ""}"`,
-      `"${row.shift_name || ""}"`,
-      `"${row.base_salary ?? ""}"`,
-      `"${row.salary_type || ""}"`,
-      `"${row.is_active ? "Active" : "Inactive"}"`,
-      `"${row.created_at ? new Date(row.created_at).toISOString() : ""}"`,
+      escapeCsvCell(row.employee_code || ""),
+      escapeCsvCell(row.first_name || ""),
+      escapeCsvCell(row.last_name || ""),
+      escapeCsvCell(row.email || ""),
+      escapeCsvCell(row.phone || ""),
+      escapeCsvCell(row.role || ""),
+      escapeCsvCell(row.department_name || row.department_code || ""),
+      escapeCsvCell(row.shift_name || ""),
+      escapeCsvCell(row.base_salary ?? ""),
+      escapeCsvCell(row.salary_type || ""),
+      escapeCsvCell(row.is_active ? "Active" : "Inactive"),
+      escapeCsvCell(row.created_at ? new Date(row.created_at).toISOString() : ""),
     ]);
 
     const csvContent = [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");

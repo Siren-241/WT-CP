@@ -104,10 +104,13 @@ export const createEmployee = asyncHandler(async (req, res) => {
 
   // Validate or resolve departmentCode
   let validDeptCode = departmentCode ? departmentCode.trim().toUpperCase() : null;
-  const deptCheck = await query(
-    "SELECT department_code FROM departments WHERE UPPER(department_code) = $1 OR UPPER(name) LIKE $2 LIMIT 1",
-    [validDeptCode, `%${validDeptCode}%`]
-  );
+  const escapedDeptLike = validDeptCode ? `%${validDeptCode.replace(/[\\%_]/g, "\\$&")}%` : null;
+  const deptCheck = validDeptCode
+    ? await query(
+        "SELECT department_code FROM departments WHERE UPPER(department_code) = $1 OR UPPER(name) LIKE $2 ESCAPE '\\' LIMIT 1",
+        [validDeptCode, escapedDeptLike]
+      )
+    : { rows: [] };
   if (deptCheck.rows.length > 0) {
     validDeptCode = deptCheck.rows[0].department_code;
   } else {
@@ -121,10 +124,15 @@ export const createEmployee = asyncHandler(async (req, res) => {
 
   // Validate or resolve shiftId
   let validShiftId = shiftId;
-  const shiftCheck = await query(
-    "SELECT id FROM shifts WHERE id::text = $1 OR UPPER(shift_name) LIKE $2 LIMIT 1",
-    [String(shiftId), `%${String(shiftId).toUpperCase()}%`]
-  );
+  const escapedShiftLike = shiftId
+    ? `%${String(shiftId).trim().toUpperCase().replace(/[\\%_]/g, "\\$&")}%`
+    : null;
+  const shiftCheck = shiftId
+    ? await query(
+        "SELECT id FROM shifts WHERE id::text = $1 OR UPPER(shift_name) LIKE $2 ESCAPE '\\' LIMIT 1",
+        [String(shiftId).trim(), escapedShiftLike]
+      )
+    : { rows: [] };
   if (shiftCheck.rows.length > 0) {
     validShiftId = shiftCheck.rows[0].id;
   } else {
@@ -238,6 +246,12 @@ export const getAllEmployees = asyncHandler(async (req, res) => {
  */
 export const getEmployeeByCode = asyncHandler(async (req, res) => {
   const { employeeCode } = req.params;
+  const isSelf = req.employee?.employee_code === employeeCode;
+  const isAdminOrHr = ["SUPER_ADMIN", "HR_MANAGER"].includes(req.employee?.role);
+
+  if (!isSelf && !isAdminOrHr) {
+    throw new ApiError(403, "You can only view your own employee profile");
+  }
 
   const employee = await EmployeeModel.findByCode(employeeCode);
 
@@ -344,11 +358,18 @@ export const updateEmployee = asyncHandler(async (req, res) => {
 
 /**
  * @route   POST /api/v1/employees/:employeeCode/biometrics
- * @desc    Upload facial image, extract 128-d vector, and store in database
- * @access  Private (SUPER_ADMIN, HR_MANAGER)
+ * @desc    Enroll or update an employee's 512-d face template (self via Profile or HR/Admin)
+ * @access  Private (Self-update for employee or SUPER_ADMIN / HR_MANAGER)
  */
 export const uploadEmployeeBiometrics = asyncHandler(async (req, res) => {
   const { employeeCode } = req.params;
+
+  // Allow employees to enroll/update their own face from Profile, or HR/Admin on their behalf
+  const isSelf = req.employee?.employee_code === employeeCode;
+  const isAdminOrHr = ["SUPER_ADMIN", "HR_MANAGER"].includes(req.employee?.role);
+  if (!isSelf && !isAdminOrHr) {
+    throw new ApiError(403, "You can only enroll or update face data for your own employee account");
+  }
 
   // Verify employee exists
   const employee = await EmployeeModel.findByCode(employeeCode);
@@ -361,48 +382,47 @@ export const uploadEmployeeBiometrics = asyncHandler(async (req, res) => {
     throw new ApiError(400, "Image file is required. Send as 'image' in multipart/form-data.");
   }
 
-  // Extract 128-dimensional biometric vector from image buffer
-  const vector = extractBiometricVector(req.file.buffer);
+  // Detect single face, run quality checks, align landmarks, and extract 512-d ArcFace vector
+  const vector = await extractBiometricVector(req.file.buffer);
   const vectorString = vectorToPgString(vector);
 
-  // Store the vector embedding
+  const isUpdate = Boolean(employee.has_biometric_data);
   const stored = await EmployeeModel.updateBiometrics(employeeCode, vectorString);
-
   if (!stored) {
-    throw new ApiError(500, "Failed to store biometric vector");
+    throw new ApiError(500, "Failed to persist face template");
   }
 
   return res.status(200).json(
-    new ApiResponse(200, null, "Biometric vector extracted and stored successfully")
+    new ApiResponse(
+      200,
+      { employeeCode, updated: isUpdate },
+      isUpdate
+        ? "Face embedding updated successfully"
+        : "Face embedding extracted and enrolled successfully"
+    )
   );
 });
 
 /**
  * @route   DELETE /api/v1/employees/:employeeCode/biometrics
- * @desc    Delete stored biometric vector data for an employee
+ * @desc    Clear stored facial vector for an employee
  * @access  Private (SUPER_ADMIN, HR_MANAGER)
  */
 export const deleteEmployeeBiometrics = asyncHandler(async (req, res) => {
   const { employeeCode } = req.params;
 
-  // Verify employee exists
   const employee = await EmployeeModel.findByCode(employeeCode);
   if (!employee) {
     throw new ApiError(404, `Employee with code '${employeeCode}' not found`);
   }
 
-  if (!employee.has_biometric_data) {
-    throw new ApiError(400, "No biometric data exists for this employee");
-  }
-
   const deleted = await EmployeeModel.deleteBiometrics(employeeCode);
-
   if (!deleted) {
-    throw new ApiError(500, "Failed to delete biometric vector");
+    throw new ApiError(500, "Failed to delete face template");
   }
 
   return res.status(200).json(
-    new ApiResponse(200, null, "Biometric vector deleted successfully")
+    new ApiResponse(200, { employeeCode }, "Biometric template removed successfully")
   );
 });
 

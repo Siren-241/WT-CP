@@ -375,11 +375,31 @@ export class EmployeeModel {
   }
 
   // =========================================================
-  // Biometric Operations (Point 3: Biometric Management)
+  // Face Biometric Operations (One-Time Enrollment & Match)
   // =========================================================
 
   /**
-   * Store a 128-d biometric vector embedding for an employee.
+   * Store a 512-d face embedding once when face_embedding is still NULL.
+   * Never overwrites an already-enrolled employee embedding.
+   * @param {string} employeeCode
+   * @param {string} vectorString - pgvector format string e.g. '[0.12,-0.45,...]'
+   * @returns {Promise<boolean>}
+   */
+  static async enrollBiometricsOnce(employeeCode, vectorString) {
+    const text = `
+      UPDATE employees
+      SET face_embedding = $1::vector, updated_at = NOW()
+      WHERE employee_code = $2
+        AND face_embedding IS NULL
+      RETURNING employee_code;
+    `;
+    const result = await query(text, [vectorString, employeeCode]);
+    return result.rowCount > 0;
+  }
+
+  /**
+   * Enroll or update a 512-d face embedding vector for an employee.
+   * Used for explicit initial enrollment or intentional re-enrollment from Profile/HR.
    * @param {string} employeeCode
    * @param {string} vectorString - pgvector format string e.g. '[0.12,-0.45,...]'
    * @returns {Promise<boolean>}
@@ -412,7 +432,7 @@ export class EmployeeModel {
   }
 
   /**
-   * Compare a query vector against a stored employee biometric using pgvector cosine distance.
+   * Compare a query vector against a stored employee face embedding using pgvector cosine distance.
    * @param {string} employeeCode
    * @param {string} vectorString - pgvector format string
    * @returns {Promise<{similarity: number}|null>}
@@ -431,10 +451,10 @@ export class EmployeeModel {
   /**
    * Find the best biometric match across all active employees with stored embeddings.
    * @param {string} vectorString - pgvector format string
-   * @param {number} [threshold=0.6] - Minimum similarity threshold
+   * @param {number} [threshold=0.42] - Minimum cosine similarity threshold
    * @returns {Promise<Object|null>} - Best matching employee with similarity score
    */
-  static async findBestBiometricMatch(vectorString, threshold = 0.6) {
+  static async findBestBiometricMatch(vectorString, threshold = 0.42) {
     const text = `
       SELECT 
         employee_code,

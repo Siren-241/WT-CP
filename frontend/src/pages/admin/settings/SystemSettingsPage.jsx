@@ -13,6 +13,36 @@ import {
 } from 'lucide-react';
 import './SystemSettingsPage.css';
 
+function parseCoordinateInput(raw) {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) {
+    return { valid: true, latitude: null, longitude: null };
+  }
+
+  const parts = trimmed.split(',').map((p) => p.trim());
+  if (parts.length !== 2) {
+    return { valid: false, error: 'Enter coordinates as "latitude, longitude" (e.g. 18.464672, 73.867073).' };
+  }
+
+  const parsePart = (part, negDir, posDir) => {
+    const upper = part.toUpperCase();
+    const cleaned = upper.replace(/[°\s]/g, '').replace(new RegExp(`[${negDir}${posDir}]$`), '');
+    const num = Number(cleaned);
+    if (!Number.isFinite(num)) return NaN;
+    if (upper.endsWith(negDir) && num > 0) return -num;
+    return num;
+  };
+
+  const lat = parsePart(parts[0], 'S', 'N');
+  const lng = parsePart(parts[1], 'W', 'E');
+
+  if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lng) || lng < -180 || lng > 180) {
+    return { valid: false, error: 'Latitude must be -90..90 and longitude must be -180..180.' };
+  }
+
+  return { valid: true, latitude: lat, longitude: lng };
+}
+
 export default function SystemSettingsPage() {
   const MIN_GEOFENCE_RADIUS = 50;
   const MAX_GEOFENCE_RADIUS = 1000;
@@ -22,29 +52,42 @@ export default function SystemSettingsPage() {
     toggleMobileKillswitch,
     geofenceRadius,
     setGeofenceRadius,
+    geofenceCoords,
+    updateGeofenceSettings,
   } = useAttendanceSystem();
 
   const [saving, setSaving] = useState(false);
   const [radiusInput, setRadiusInput] = useState(String(geofenceRadius));
   const [radiusError, setRadiusError] = useState('');
+  const [coordError, setCoordError] = useState('');
   const [settings, setSettings] = useState({
     factoryName: 'AutoTech Precision Manufacturing - Plant 04',
-    plantCoordinates: '18.5204° N, 73.8567° E',
+    plantCoordinates: '',
   });
 
   useEffect(() => {
     setRadiusInput(String(geofenceRadius));
   }, [geofenceRadius]);
 
+  useEffect(() => {
+    if (geofenceCoords?.latitude !== null && geofenceCoords?.latitude !== undefined && geofenceCoords?.longitude !== null && geofenceCoords?.longitude !== undefined) {
+      setSettings((prev) => ({
+        ...prev,
+        plantCoordinates: `${geofenceCoords.latitude}, ${geofenceCoords.longitude}`,
+      }));
+    }
+  }, [geofenceCoords]);
+
   const handleChange = (e) => {
     const { name, value } = e.target;
+    if (name === 'plantCoordinates') setCoordError('');
     setSettings((prev) => ({
       ...prev,
       [name]: value,
     }));
   };
 
-  const handleSave = (e) => {
+  const handleSave = async (e) => {
     e.preventDefault();
     const radius = Number(radiusInput);
     if (
@@ -57,13 +100,27 @@ export default function SystemSettingsPage() {
       return;
     }
 
+    const parsedCoords = parseCoordinateInput(settings.plantCoordinates);
+    if (!parsedCoords.valid) {
+      setCoordError(parsedCoords.error);
+      return;
+    }
+
     setRadiusError('');
-    setGeofenceRadius(radius);
+    setCoordError('');
     setSaving(true);
-    setTimeout(() => {
+    try {
+      await updateGeofenceSettings({
+        geofenceLatitude: parsedCoords.latitude,
+        geofenceLongitude: parsedCoords.longitude,
+        geofenceRadiusMeters: radius,
+      });
+      notify.success('Factory location and perimeter configuration saved to database.');
+    } catch (err) {
+      notify.error(err?.response?.data?.message || err?.message || 'Failed to save geofence configuration.');
+    } finally {
       setSaving(false);
-      notify.success('Factory location and perimeter configuration updated.');
-    }, 500);
+    }
   };
 
   const handleRadiusInputChange = (e) => {
@@ -179,7 +236,9 @@ export default function SystemSettingsPage() {
               id="plantCoordinates"
               name="plantCoordinates"
               label="GPS Reference Coordinates (Center Point)"
+              placeholder="e.g. 18.464672, 73.867073 (leave blank to disable)"
               value={settings.plantCoordinates}
+              error={coordError}
               onChange={handleChange}
             />
           </div>

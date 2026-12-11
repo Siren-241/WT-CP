@@ -443,7 +443,7 @@ A paginated list of employees is retrieved. Filtering by `departmentCode` and ac
 
 ### `GET /api/v1/employees/:employeeCode`
 
-Detailed profile information for a specific employee is retrieved.
+Detailed profile information for a specific employee is retrieved. Accessible by the employee themselves (`employeeCode` matching token) or `HR_MANAGER` / `SUPER_ADMIN` (`403 Forbidden` otherwise).
 
 * **Headers:** `Authorization: Bearer <TOKEN>`
 * **Response (200 OK):**
@@ -501,9 +501,9 @@ An employee profile is updated. Account deactivation (termination/resignation) i
 
 ```
 
-### `POST /api/v1/employees/:employeeCode/biometrics`        Account should be made by HR before biometric
+### `POST /api/v1/employees/:employeeCode/biometrics`
 
-A facial image is uploaded. The 128-dimensional facial vector embedding is calculated on the server and stored in the database.
+A facial image is uploaded to **enroll or update** the employee's face template by the employee themselves (from Profile) or `HR_MANAGER` / `SUPER_ADMIN`. Using InsightFace SCRFD-10GF + ArcFace ResNet-50 (`w600k_r50.onnx`), the backend verifies a single clear face (`422 Unprocessable Entity` on 0 faces, >1 faces, or low-quality/blurry/dark frames) and stores/updates the 512-dimensional `vector(512)` embedding in `employees.face_embedding`. Check-in via `/attendance/verify-face` remains strictly read-only against the stored template.
 
 * **Headers:** `Authorization: Bearer <TOKEN>`, `Content-Type: multipart/form-data`
 * **Form Data:** `image: <binary_file>`
@@ -512,25 +512,14 @@ A facial image is uploaded. The 128-dimensional facial vector embedding is calcu
 ```json
 {
   "success": true,
-  "message": "Biometric vector extracted and stored successfully"
+  "data": { "employeeCode": "EMP-1002", "updated": false },
+  "message": "Face embedding extracted and enrolled successfully"
 }
-
 ```
 
 ### `DELETE /api/v1/employees/:employeeCode/biometrics`
 
-Stored biometric vector data for an employee is deleted.
-
-* **Headers:** `Authorization: Bearer <TOKEN>`
-* **Response (200 OK):**
-
-```json
-{
-  "success": true,
-  "message": "Biometric vector deleted successfully"
-}
-
-```
+Clears the stored facial template for the specified employee (`SUPER_ADMIN`, `HR_MANAGER`).
 
 ---
 
@@ -602,10 +591,11 @@ A heartbeat signal is transmitted from physical biometric hardware every 60 seco
 
 ### `POST /api/v1/attendance/verify-face`
 
-A Web Portal or Mobile App attendance session is initialized. A camera frame is verified against stored vector data.
+A Web Portal or Mobile App attendance session is initialized. The camera frame runs through SCRFD face detection, image quality gates (minimum resolution, single face, pose, lighting, Laplacian sharpness), 5-point similarity alignment, and ArcFace ResNet-50 512-d embedding comparison against `employees.face_embedding`. Check-in is marked **only** when verification passes (`similarity >= FACE_MATCH_THRESHOLD`, default `0.42`).
 
 * **Headers:** `Authorization: Bearer <TOKEN>`, `Content-Type: multipart/form-data`
 * **Form Data:** `image: <binary_jpeg>`, `source: "WEB" | "MOBILE"`, `clientIp: "192.168.10.45"`, `wifiBssid: "00:14:22:01:23:45"`, `locationLat: 18.52041`, `locationLng: 73.85672`
+* **Error Responses:** `400` if no face is enrolled yet; `401` if cosine similarity is below threshold (no check-in recorded); `422` if no face, multiple faces, or low-quality image; `403` on geofence/network/mobile policy violation; `409` on active hardware collision.
 * **Response (200 OK):**
 
 ```json
@@ -649,18 +639,40 @@ Keep-alive pings (every 5-10 minutes) and cached offline pings are ingested. An 
 
 ```
 
-* **Response (200 OK):**
+* **Response (200 OK - Active):**
 
 ```json
 {
   "success": true,
   "pingsProcessed": 1,
-  "sessionStatus": "IN_PROGRESS"
+  "sessionStatus": "IN_PROGRESS",
+  "outOfGeofenceWarning": false,
+  "autoCheckedOut": false
 }
-
 ```
 
-* **Processing Rule:** Ping timestamps are validated against the server receipt time. Timestamps exceeding current server time are rejected with a `400 Bad Request` status.
+* **Response (200 OK - Automatic Check-Out Triggered):**
+
+```json
+{
+  "success": true,
+  "data": {
+    "autoCheckedOut": true,
+    "reason": "OUT_OF_GEOFENCE",
+    "sessionId": "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
+    "checkOutTime": "2026-10-07T17:10:00.000Z",
+    "totalRegularMinutes": 480,
+    "totalOvertimeMinutes": 0,
+    "status": "PRESENT"
+  },
+  "pingsProcessed": 1,
+  "sessionStatus": "PRESENT",
+  "autoCheckedOut": true,
+  "reason": "OUT_OF_GEOFENCE"
+}
+```
+
+* **Processing Rule:** Ping timestamps exceeding server time are rejected (`400 Bad Request`). When a plant geofence is active and ping coordinates fall outside `geofenceRadiusMeters`, state is flagged as `BOUNDARY_CASE`. Remaining continuously outside the geofence for `OUT_OF_GEOFENCE_CHECKOUT_MINUTES` (default `5` min) or in `LEFT_WORK` for `10` minutes automatically checks out the session and returns `autoCheckedOut: true`.
 
 ### `POST /api/v1/attendance/check-out`
 
@@ -685,11 +697,14 @@ An active Web or Mobile session is manually terminated. Calculations for regular
     "checkOutTime": "2026-10-07T17:00:00Z",
     "totalRegularMinutes": 480,
     "totalOvertimeMinutes": 0,
-    "status": "PRESENT"
+    "status": "PRESENT",
+    "needsHrReview": false,
+    "hrReviewReason": null
   }
 }
-
 ```
+
+* **Multi-Segment Resume & Short-Hours Rule:** Checking in again after checking out earlier the same day (across Web/Mobile/Hardware/Passkey) automatically resumes the same-day session while carrying forward previously worked minutes (`priorWorkedMinutes`, `resumeCount`). On check-out, total daily hours below the shift's `scheduledDurationMinutes` mark `status = "HALF_DAY"` and set `needsHrReview = true` (`"Short working hours ... verify if stepped out on official duty"`).
 
 ## Windows Hello Attendance Terminal
 
@@ -737,25 +752,25 @@ Verifies a Windows Hello assertion, identifies the employee from the enrolled cr
 
 ---
 
-## 5. HR Reporting & Leave Management Module
+## 5. Reporting, Leave Approval & Payroll Module
 
-These endpoints require an authenticated `HR_MANAGER` or `SUPER_ADMIN` token.
+Attendance logs, leaves, holidays, and personal payroll summaries are accessible to authenticated employees strictly scoped to their own `employeeCode` (`403 Forbidden` if querying another employee). HR management (`HR_MANAGER` / `SUPER_ADMIN`) has full workforce access, leave review controls, and Excel summary exports.
 
 ### `GET /api/v1/attendance/live-status`
 
-Returns the count of active employees with an open attendance session today, plus counts by department.
+*(HR/Admin only)* Returns the count of active employees with an open attendance session today, plus counts by department.
 
 ### `GET /api/v1/attendance/records`
 
-Returns attendance sessions with database-side filters and pagination.
+Returns attendance sessions with database-side filters and pagination. Non-HR tokens (`EMPLOYEE`, `SUPERVISOR`) are strictly scoped to their own `employeeCode`.
 
-* **Query Parameters:** `startDate`, `endDate` (`YYYY-MM-DD`), `departmentCode`, `employeeCode`, `page` (default `1`), `limit` (default `50`, max `100`), `format=json|csv`.
-* **JSON response:** `data` contains the current page; top-level `pagination` contains `totalRecords`, `currentPage`, and `totalPages`.
-* **CSV response:** `format=csv` or an exact `Accept: text/csv` request exports every row matching the filters. Pagination is intentionally not applied to CSV, so exporting from a paginated table does not omit records on other pages.
+* **Query Parameters:** `startDate`, `endDate` (`YYYY-MM-DD`), `departmentCode` (HR only), `employeeCode`, `status` (`PRESENT`, `HALF_DAY`, `ABSENT`, `ON_LEAVE`, `IN_PROGRESS`, `REQUIRES_HR_REVIEW`, `ALL`), `needsHrReview` (`true` | `false`), `search` (HR name/code/dept search), `sortBy` (`attendanceDate`, `employeeName`, `employeeCode`, `departmentCode`, `checkInTime`, `checkOutTime`, `totalRegularMinutes`, `totalOvertimeMinutes`, `status`, `source`, `needsHrReview`), `sortOrder` (`asc` | `desc`), `page` (default `1`), `limit` (default `50`, max `100`), `format=json|csv`.
+* **JSON response:** `data` contains the current page (including `departmentName`, `shiftName`, `scheduledDurationMinutes`, `source`, `needsHrReview`, `hrReviewReason`, `resumeCount`); top-level includes `flaggedCount` (for HR) and `pagination` (`totalRecords`, `currentPage`, `totalPages`).
+* **CSV response:** `format=csv` or an exact `Accept: text/csv` request exports every row matching the filters.
 
 ### `GET /api/v1/calendar/holidays?year=2026&month=10`
 
-Returns calendar days for the requested month (or the full year when `month` is omitted):
+Accessible by all authenticated employees (`POST` remains HR/Admin only). Returns calendar days for the requested month (or full year when `month` is omitted):
 
 * Sundays are generated by the backend.
 * Nationwide Indian central gazetted holidays come from the [India holidays API](https://api.dharun.dev/docs/holidays); regional holidays can be added manually.
@@ -765,7 +780,7 @@ Each item has `id`, `holidayDate`, `description`, `type` (`SUNDAY`, `NATIONAL`, 
 
 ### `POST /api/v1/calendar/holidays`
 
-Creates a manual factory holiday. Duplicate dates return `409 Conflict`.
+*(HR/Admin only)* Creates a manual factory holiday. Duplicate dates return `409 Conflict`.
 
 ```json
 {
@@ -776,20 +791,66 @@ Creates a manual factory holiday. Duplicate dates return `409 Conflict`.
 
 ### `GET /api/v1/attendance/leaves`
 
-Returns leave records overlapping the optional `startDate` / `endDate` range. Supports optional `employeeCode`, `page`, and `limit` filters. The result is paginated with the same top-level `pagination` shape as attendance records.
+Returns leave records overlapping optional `startDate` / `endDate`, optional `status` (`PENDING`, `APPROVED`, `REJECTED`), `employeeCode`, `page`, and `limit`. Non-HR tokens are scoped strictly to their own `employeeCode`. Includes `status`, `reason`, `reviewedBy`, `reviewNote`, `reviewedAt`, and `createdAt`.
 
 ### `POST /api/v1/attendance/leaves`
 
-Records employee leave (`SICK`, `ANNUAL`, `CASUAL`, or `UNPAID`). Invalid or reversed dates are rejected; overlapping leave for the same employee returns `409 Conflict`. Existing `ABSENT` attendance sessions for the employee and requested date range are changed to `ON_LEAVE` in the same transaction.
+Submits an employee leave request (`SICK`, `ANNUAL`, `CASUAL`, or `UNPAID`) with optional `reason`.
+
+* When submitted by `EMPLOYEE` or `SUPERVISOR`, `status` is always created as **`PENDING`** for HR review (attendance sessions are untouched).
+* When submitted by `HR_MANAGER` or `SUPER_ADMIN`, defaults to `APPROVED` (or honors `status: "PENDING"` if specified), converting overlapping `ABSENT` sessions to `ON_LEAVE` when approved.
+* Overlapping non-rejected leave dates return `409 Conflict`.
 
 ```json
 {
   "employeeCode": "EMP-9402",
-  "startDate": "2026-10-10",
-  "endDate": "2026-10-12",
-  "leaveType": "SICK"
+  "startDate": "2026-12-15",
+  "endDate": "2026-12-16",
+  "leaveType": "CASUAL",
+  "reason": "Family event"
 }
 ```
+
+### `PATCH /api/v1/attendance/leaves/:leaveId/review` *(New)*
+
+*(HR/Admin only)* Approves or rejects a `PENDING` leave request. When `status` is set to `APPROVED`, overlapping `ABSENT` sessions in `attendance_sessions` are updated to `ON_LEAVE` atomically. Returns `409 Conflict` if the request was already reviewed.
+
+* **Request Body:**
+```json
+{
+  "status": "APPROVED",
+  "reviewNote": "Approved by HR"
+}
+```
+
+* **Response (200 OK):**
+```json
+{
+  "success": true,
+  "data": {
+    "id": "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
+    "employeeCode": "EMP-9402",
+    "status": "APPROVED",
+    "reviewedBy": "EMP-HR-01",
+    "reviewNote": "Approved by HR",
+    "attendanceSessionsUpdated": 1
+  },
+  "message": "Leave request approved successfully"
+}
+```
+
+### `DELETE /api/v1/attendance/leaves/:leaveId` *(New)*
+
+*(Owner when `PENDING`, or HR/Admin)* Cancels/deletes a pending leave request. Non-HR owners cannot delete `APPROVED` or `REJECTED` records (`409 Conflict`).
+
+### `GET /api/v1/payroll/summary` *(New)*
+
+Calculates monthly salary estimates incorporating `PRESENT`, `HALF_DAY`, `ABSENT`, regular & overtime hours (`1.5x` multiplier), paid approved leaves (`ANNUAL`, `CASUAL`, `SICK`), and unpaid approved leaves (`UNPAID`).
+
+* **Query Parameters:** `month` (`1..12`), `year` (`YYYY`), optional `employeeCode`, `departmentCode` (HR/Admin), `format=json|xlsx`.
+* **Access & Scoping:**
+  * `EMPLOYEE` / `SUPERVISOR`: returns only their own `summary` JSON (`403` if requesting another employee or `?format=xlsx`).
+  * `HR_MANAGER` / `SUPER_ADMIN`: returns `summaries` across employees and supports `?format=xlsx` to download a multi-sheet summarized Excel workbook (`Payroll Summary` + `Leaves Detail`).
 
 ---
 

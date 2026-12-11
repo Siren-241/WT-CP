@@ -37,7 +37,6 @@ export default function ShiftListPage() {
     updateShiftTiming,
     deleteShift,
     assignEmployeesToShift,
-    reassignEmployeeShift,
   } = useAttendanceSystem();
 
   // Search & Filters for Roster Table
@@ -632,8 +631,9 @@ export default function ShiftListPage() {
                       <td className="dt__td" style={{ textAlign: 'right' }}>
                         <button
                           className="btn btn--outline btn--sm"
-                          onClick={() => openAssignModal(empShift)}
-                          title={`Manage all employees in ${shiftObj?.name}`}
+                          disabled={!shiftObj}
+                          onClick={() => shiftObj && openAssignModal(shiftObj.shift_code || shiftObj.id)}
+                          title={`Manage all employees in ${shiftObj?.name || 'shift'}`}
                         >
                           <ArrowRightLeft size={13} /> Manage
                         </button>

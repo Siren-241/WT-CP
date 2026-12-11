@@ -2,6 +2,9 @@ import { asyncHandler } from "../utils/asyncHandler.js";
 import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
 import { EmployeeModel } from "../models/employee.model.js";
+import { AttendanceModel } from "../models/attendance.model.js";
+import { ShiftModel } from "../models/shift.model.js";
+import { calculateShiftAttendance } from "../utils/attendance.js";
 import { COOKIE_OPTIONS } from "../constant.js";
 import { query } from "../db/index.js";
 
@@ -285,15 +288,69 @@ export const changeCurrentPassword = asyncHandler(async (req, res) => {
 
 /**
  * @route   POST /api/v1/auth/logout
- * @desc    Clear authentication cookies
+ * @desc    Clear authentication cookies and finalize any active WEB/MOBILE attendance session
  * @access  Private (Authenticated)
  */
 export const logoutUser = asyncHandler(async (req, res) => {
+  let checkedOutSession = null;
+  const employeeCode = req.user?.employee_code;
+  const shouldCloseAttendance =
+    req.body?.closeAttendanceSession === true ||
+    ["EMPLOYEE", "SUPERVISOR"].includes(req.user?.role);
+
+  if (employeeCode && shouldCloseAttendance) {
+    const activeWebSession = await AttendanceModel.findActiveSessionByEmployee(employeeCode, [
+      "WEB",
+      "MOBILE",
+    ]);
+
+    if (activeWebSession) {
+      const checkOutTime = new Date().toISOString();
+      const shift = req.user.shift_id ? await ShiftModel.findById(req.user.shift_id) : null;
+      const priorWorkedMinutes =
+        (Number(activeWebSession.total_regular_minutes) || 0) +
+        (Number(activeWebSession.total_overtime_minutes) || 0);
+      const {
+        totalRegularMinutes,
+        totalOvertimeMinutes,
+        status,
+        needsHrReview,
+        hrReviewReason,
+      } = calculateShiftAttendance(
+        activeWebSession.check_in_time,
+        checkOutTime,
+        shift,
+        priorWorkedMinutes
+      );
+
+      checkedOutSession = await AttendanceModel.updateSessionCheckOut(activeWebSession.id, {
+        checkOutTime,
+        totalRegularMinutes,
+        totalOvertimeMinutes,
+        status,
+        needsHrReview,
+        hrReviewReason:
+          needsHrReview && hrReviewReason
+            ? `${hrReviewReason} (checked out on portal logout)`
+            : hrReviewReason,
+      });
+    }
+  }
+
   return res
     .status(200)
     .clearCookie("token", COOKIE_OPTIONS)
     .clearCookie("refreshToken", COOKIE_OPTIONS)
-    .json(new ApiResponse(200, {}, "User logged out successfully"));
+    .json(
+      new ApiResponse(
+        200,
+        {
+          autoCheckedOut: Boolean(checkedOutSession),
+          session: checkedOutSession,
+        },
+        "User logged out successfully"
+      )
+    );
 });
 
 /**

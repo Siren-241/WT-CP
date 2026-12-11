@@ -7,8 +7,13 @@ import { DepartmentModel } from "../models/department.model.js";
 import { ShiftModel } from "../models/shift.model.js";
 import { SettingsModel } from "../models/settings.model.js";
 import { getClient, query } from "../db/index.js";
-import { extractBiometricVector, vectorToPgString } from "../utils/biometrics.js";
 import {
+  extractBiometricVector,
+  vectorToPgString,
+  FACE_MATCH_THRESHOLD,
+} from "../utils/biometrics.js";
+import {
+  getPlantISODate,
   truncateEarlyArrival,
   calculateShiftAttendance,
   isIpAllowed,
@@ -16,6 +21,14 @@ import {
   isWithinGeofence,
 } from "../utils/attendance.js";
 import { ATTENDANCE_STATUS, TRACKING_STATES } from "../constant.js";
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function assertValidUuid(value, label) {
+  if (typeof value !== "string" || !UUID_REGEX.test(value.trim())) {
+    throw new ApiError(400, `${label} must be a valid UUID`);
+  }
+}
 
 /**
  * @route   POST /api/v1/attendance/verify-face
@@ -123,38 +136,49 @@ export const verifyFace = asyncHandler(async (req, res) => {
     }
   }
 
-  // Extract 128-d biometric vector from uploaded camera frame
-  const vector = extractBiometricVector(req.file.buffer);
+  // Detect single face, validate quality, align, and extract 512-d ArcFace embedding
+  const vector = await extractBiometricVector(req.file.buffer);
   const vectorString = vectorToPgString(vector);
 
-  // Compare against stored employee biometric embedding
+  // Verify against stored employee face embedding (never store here)
   const matchResult = await EmployeeModel.compareBiometrics(employeeCode, vectorString);
   if (!matchResult) {
-    throw new ApiError(400, "No biometric template enrolled for this employee. Contact HR.");
+    throw new ApiError(
+      400,
+      "No face data enrolled for this employee. Complete one-time face enrollment first."
+    );
   }
 
   const similarity = parseFloat(matchResult.similarity);
   const confidenceScore = Math.round(similarity * 100) / 100;
 
-  // Cosine similarity threshold for facial verification
-  const MATCH_THRESHOLD = 0.6;
-  if (similarity < MATCH_THRESHOLD) {
+  // Cosine similarity check against InsightFace ArcFace threshold
+  if (similarity < FACE_MATCH_THRESHOLD) {
     throw new ApiError(
       401,
-      `Face verification failed. Biometric match confidence (${confidenceScore}) is below required threshold.`
+      `Face verification failed. Match confidence (${confidenceScore}) is below required threshold (${FACE_MATCH_THRESHOLD}).`
     );
   }
+
+  // Close any orphaned WEB/MOBILE sessions before checking active session state
+  await AttendanceModel.closeStaleWebSessions({ employeeCode });
 
   // Check if employee already has an active session
   const activeSession = await AttendanceModel.findActiveSessionByEmployee(employeeCode);
   if (activeSession) {
+    const priorWorkedMinutes =
+      (Number(activeSession.total_regular_minutes) || 0) +
+      (Number(activeSession.total_overtime_minutes) || 0);
     return res.status(200).json(
       new ApiResponse(
         200,
         {
           sessionId: activeSession.id,
           checkInTime: activeSession.check_in_time,
+          source: activeSession.source,
           status: activeSession.status,
+          priorWorkedMinutes,
+          resumeCount: activeSession.resume_count || 0,
         },
         "Active session resumed",
         {
@@ -176,11 +200,75 @@ export const verifyFace = asyncHandler(async (req, res) => {
     );
   }
 
+  const now = new Date();
+  const attendanceDate = getPlantISODate(now);
+
+  // Prevent check-in on a date covered by an APPROVED leave
+  const approvedLeaveToday = await AttendanceModel.hasApprovedLeaveOnDate(
+    employeeCode,
+    attendanceDate
+  );
+  if (approvedLeaveToday) {
+    throw new ApiError(
+      409,
+      `Check-in blocked: you have an approved ${approvedLeaveToday.leave_type} leave on ${attendanceDate}.`
+    );
+  }
+
+  // Check if employee already has a session row for today's plant date
+  const existingToday = await AttendanceModel.findSessionByEmployeeAndDate(
+    employeeCode,
+    attendanceDate
+  );
+
+  if (existingToday) {
+    if (existingToday.status === "ON_LEAVE") {
+      throw new ApiError(
+        409,
+        `Check-in blocked: you are marked ON_LEAVE on ${attendanceDate}.`
+      );
+    }
+    if (existingToday.status === "ABSENT" && existingToday.check_out_time === null) {
+      throw new ApiError(
+        409,
+        `Attendance for ${attendanceDate} is marked ABSENT. Contact HR to reopen today's session.`
+      );
+    }
+
+    // Resume previously checked-out attendance (e.g., stepped out on company work & returned)
+    const priorWorkedMinutes =
+      (Number(existingToday.total_regular_minutes) || 0) +
+      (Number(existingToday.total_overtime_minutes) || 0);
+    const resumedSession = await AttendanceModel.resumeSession(existingToday.id, {
+      checkInTime: now.toISOString(),
+      source: normalizedSource,
+      priorRegularMinutes: priorWorkedMinutes,
+    });
+
+    return res.status(200).json(
+      new ApiResponse(
+        200,
+        {
+          sessionId: resumedSession.id,
+          checkInTime: resumedSession.check_in_time,
+          source: resumedSession.source,
+          status: resumedSession.status,
+          resumed: true,
+          priorWorkedMinutes,
+          resumeCount: resumedSession.resume_count || 1,
+        },
+        "Attendance session resumed successfully",
+        {
+          matched: true,
+          confidenceScore,
+        }
+      )
+    );
+  }
+
   // Fetch shift details for early arrival truncation
   const shift = req.employee.shift_id ? await ShiftModel.findById(req.employee.shift_id) : null;
 
-  const now = new Date();
-  const attendanceDate = now.toISOString().split("T")[0];
   const effectiveCheckIn = shift?.start_time
     ? truncateEarlyArrival(now, shift.start_time, attendanceDate)
     : now;
@@ -221,6 +309,7 @@ export const recordPings = asyncHandler(async (req, res) => {
   if (!sessionId) {
     throw new ApiError(400, "sessionId is required");
   }
+  assertValidUuid(sessionId, "sessionId");
 
   if (!Array.isArray(pings) || pings.length === 0) {
     throw new ApiError(400, "pings must be a non-empty array of ping objects");
@@ -252,9 +341,23 @@ export const recordPings = asyncHandler(async (req, res) => {
   // Timestamps exceeding current server time are rejected with a 400 Bad Request.
   const serverTimeWithGraceMs = Date.now() + 5000; // 5-second leeway for small network jitter
 
+  const settings = await SettingsModel.getSettings();
+  const hasGeofence =
+    settings?.geofence_latitude !== null &&
+    settings?.geofence_latitude !== undefined &&
+    settings?.geofence_longitude !== null &&
+    settings?.geofence_longitude !== undefined;
+  const geoCenterLat = hasGeofence ? parseFloat(settings.geofence_latitude) : null;
+  const geoCenterLng = hasGeofence ? parseFloat(settings.geofence_longitude) : null;
+  const geoRadiusMeters = hasGeofence ? parseFloat(settings.geofence_radius_meters || 100) : null;
+
   const validStates = Object.values(TRACKING_STATES);
 
   const formattedPings = [];
+  let latestPingOutsideGeofence = false;
+  let latestPingInsideGeofence = null;
+  let latestGraceTimerReset = false;
+  let latestEffectiveState = TRACKING_STATES.WORKING;
   for (let i = 0; i < pings.length; i++) {
     const ping = pings[i];
 
@@ -274,12 +377,39 @@ export const recordPings = asyncHandler(async (req, res) => {
       );
     }
 
-    const state = ping.state ? ping.state.toUpperCase() : "WORKING";
+    let state = ping.state ? ping.state.toUpperCase() : "WORKING";
     if (!validStates.includes(state)) {
       throw new ApiError(
         400,
         `Invalid state '${ping.state}' at index ${i}. Valid states: ${validStates.join(", ")}`
       );
+    }
+
+    const parsedLat =
+      ping.locationLat !== undefined && ping.locationLat !== null ? parseFloat(ping.locationLat) : null;
+    const parsedLng =
+      ping.locationLng !== undefined && ping.locationLng !== null ? parseFloat(ping.locationLng) : null;
+    const locationLat = Number.isFinite(parsedLat) ? parsedLat : null;
+    const locationLng = Number.isFinite(parsedLng) ? parsedLng : null;
+
+    let withinGeo = true;
+    let resetFromGeofence = false;
+    if (hasGeofence && locationLat !== null && locationLng !== null) {
+      withinGeo = isWithinGeofence(locationLat, locationLng, geoCenterLat, geoCenterLng, geoRadiusMeters);
+      if (!withinGeo && state !== TRACKING_STATES.LEFT_WORK) {
+        state = TRACKING_STATES.BOUNDARY_CASE;
+      } else if (withinGeo && state === TRACKING_STATES.BOUNDARY_CASE) {
+        // Person detected back inside approved geofence -> reset boundary grace timer & return to WORKING
+        state = TRACKING_STATES.WORKING;
+        resetFromGeofence = true;
+      }
+    }
+    if (i === pings.length - 1) {
+      const hasCoords = hasGeofence && locationLat !== null && locationLng !== null;
+      latestPingOutsideGeofence = hasCoords && !withinGeo;
+      latestPingInsideGeofence = hasCoords ? withinGeo : null;
+      latestGraceTimerReset = resetFromGeofence;
+      latestEffectiveState = state;
     }
 
     formattedPings.push({
@@ -289,8 +419,8 @@ export const recordPings = asyncHandler(async (req, res) => {
       clientIp: ping.clientIp || req.ip || "127.0.0.1",
       wifiBssid: ping.wifiBssid || null,
       wifiSsid: ping.wifiSsid || null,
-      locationLat: ping.locationLat !== undefined ? parseFloat(ping.locationLat) : null,
-      locationLng: ping.locationLng !== undefined ? parseFloat(ping.locationLng) : null,
+      locationLat,
+      locationLng,
       state,
     });
   }
@@ -298,11 +428,145 @@ export const recordPings = asyncHandler(async (req, res) => {
   // Batch insert pings into database
   await AttendanceModel.insertPingsWithState(formattedPings);
 
+  // Automatic check-out if employee remains continuously outside geofence (>= 5 min default),
+  // continuously in BOUNDARY_CASE without geofence (>= 5 min), or continuously in LEFT_WORK (>= 10 min)
+  const outOfGeoMinutesRaw = Number(process.env.OUT_OF_GEOFENCE_CHECKOUT_MINUTES ?? 5);
+  const outOfGeoMinutes =
+    Number.isFinite(outOfGeoMinutesRaw) && outOfGeoMinutesRaw > 0 ? outOfGeoMinutesRaw : 5;
+  const outOfGeoThresholdMs = outOfGeoMinutes * 60000 - 5000;
+  const leftWorkThresholdMs = 10 * 60000 - 5000;
+
+  const allPings = await AttendanceModel.getSessionPings(sessionId);
+  let geoStreakStartMs = null;
+  let boundaryStreakStartMs = null;
+  let leftWorkStreakStartMs = null;
+
+  if (hasGeofence && allPings.length > 0) {
+    for (let i = allPings.length - 1; i >= 0; i -= 1) {
+      const p = allPings[i];
+      const lat =
+        p.location_lat !== null && p.location_lat !== undefined ? parseFloat(p.location_lat) : null;
+      const lng =
+        p.location_lng !== null && p.location_lng !== undefined ? parseFloat(p.location_lng) : null;
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) break;
+      if (isWithinGeofence(lat, lng, geoCenterLat, geoCenterLng, geoRadiusMeters)) break;
+      geoStreakStartMs = new Date(p.recorded_at).getTime();
+    }
+  }
+
+  if (allPings.length > 0) {
+    for (let i = allPings.length - 1; i >= 0; i -= 1) {
+      const p = allPings[i];
+      if (String(p.state || "").toUpperCase() !== TRACKING_STATES.BOUNDARY_CASE) break;
+      boundaryStreakStartMs = new Date(p.recorded_at).getTime();
+    }
+    for (let i = allPings.length - 1; i >= 0; i -= 1) {
+      const p = allPings[i];
+      if (String(p.state || "").toUpperCase() !== TRACKING_STATES.LEFT_WORK) break;
+      leftWorkStreakStartMs = new Date(p.recorded_at).getTime();
+    }
+  }
+
+  const latestPingMs =
+    allPings.length > 0 ? new Date(allPings[allPings.length - 1].recorded_at).getTime() : Date.now();
+  const outOfGeoDurationMs = geoStreakStartMs !== null ? latestPingMs - geoStreakStartMs : 0;
+  const boundaryDurationMs = boundaryStreakStartMs !== null ? latestPingMs - boundaryStreakStartMs : 0;
+  const leftWorkDurationMs = leftWorkStreakStartMs !== null ? latestPingMs - leftWorkStreakStartMs : 0;
+
+  let autoCheckoutReason = null;
+  if (geoStreakStartMs !== null && outOfGeoDurationMs >= outOfGeoThresholdMs) {
+    autoCheckoutReason = "OUT_OF_GEOFENCE";
+  } else if (!hasGeofence && boundaryStreakStartMs !== null && boundaryDurationMs >= outOfGeoThresholdMs) {
+    autoCheckoutReason = "BOUNDARY_CASE_TIMEOUT";
+  } else if (leftWorkStreakStartMs !== null && leftWorkDurationMs >= leftWorkThresholdMs) {
+    autoCheckoutReason = "LEFT_WORK_TIMEOUT";
+  }
+
+  if (autoCheckoutReason) {
+    const checkOutIso = new Date(latestPingMs).toISOString();
+    const employee = await EmployeeModel.findByCode(session.employee_code);
+    const shift = employee?.shift_id ? await ShiftModel.findById(employee.shift_id) : null;
+    const priorWorkedMinutes =
+      (Number(session.total_regular_minutes) || 0) +
+      (Number(session.total_overtime_minutes) || 0);
+    const {
+      totalRegularMinutes,
+      totalOvertimeMinutes,
+      status,
+      needsHrReview,
+      hrReviewReason,
+    } = calculateShiftAttendance(
+      session.check_in_time,
+      checkOutIso,
+      shift,
+      priorWorkedMinutes
+    );
+
+    await AttendanceModel.updateSessionCheckOut(sessionId, {
+      checkOutTime: checkOutIso,
+      totalRegularMinutes,
+      totalOvertimeMinutes,
+      status,
+      needsHrReview,
+      hrReviewReason,
+    });
+
+    const summary = {
+      autoCheckedOut: true,
+      reason: autoCheckoutReason,
+      sessionId,
+      checkOutTime: checkOutIso,
+      totalRegularMinutes,
+      totalOvertimeMinutes,
+      status,
+      needsHrReview,
+      hrReviewReason,
+    };
+
+    return res.status(200).json(
+      new ApiResponse(
+        200,
+        summary,
+        autoCheckoutReason === "OUT_OF_GEOFENCE"
+          ? "Automatically checked out: remained outside approved plant geofence"
+          : autoCheckoutReason === "BOUNDARY_CASE_TIMEOUT"
+            ? "Automatically checked out: continuous BOUNDARY_CASE timeout reached"
+            : "Automatically checked out: continuous LEFT_WORK timeout reached",
+        {
+          pingsProcessed: formattedPings.length,
+          sessionStatus: status,
+          autoCheckedOut: true,
+          reason: autoCheckoutReason,
+        }
+      )
+    );
+  }
+
   return res.status(200).json(
-    new ApiResponse(200, null, "Pings processed successfully", {
-      pingsProcessed: formattedPings.length,
-      sessionStatus: "IN_PROGRESS",
-    })
+    new ApiResponse(
+      200,
+      {
+        outOfGeofenceWarning: latestPingOutsideGeofence,
+        insideGeofence: latestPingInsideGeofence,
+        graceTimerReset: latestGraceTimerReset,
+        currentState: latestEffectiveState,
+        autoCheckedOut: false,
+      },
+      latestPingOutsideGeofence
+        ? "Ping recorded outside geofence; boundary grace timer active"
+        : latestGraceTimerReset
+          ? "Employee returned inside geofence; boundary grace timer reset"
+          : "Pings processed successfully",
+      {
+        pingsProcessed: formattedPings.length,
+        sessionStatus: "IN_PROGRESS",
+        outOfGeofenceWarning: latestPingOutsideGeofence,
+        insideGeofence: latestPingInsideGeofence,
+        graceTimerReset: latestGraceTimerReset,
+        currentState: latestEffectiveState,
+        autoCheckedOut: false,
+      }
+    )
   );
 });
 
@@ -317,6 +581,7 @@ export const checkOut = asyncHandler(async (req, res) => {
   if (!sessionId) {
     throw new ApiError(400, "sessionId is required");
   }
+  assertValidUuid(sessionId, "sessionId");
 
   const session = await AttendanceModel.findById(sessionId);
   if (!session) {
@@ -340,10 +605,20 @@ export const checkOut = asyncHandler(async (req, res) => {
   const shift = employee?.shift_id ? await ShiftModel.findById(employee.shift_id) : null;
 
   const checkOutTime = new Date().toISOString();
-  const { totalRegularMinutes, totalOvertimeMinutes, status } = calculateShiftAttendance(
+  const priorWorkedMinutes =
+    (Number(session.total_regular_minutes) || 0) +
+    (Number(session.total_overtime_minutes) || 0);
+  const {
+    totalRegularMinutes,
+    totalOvertimeMinutes,
+    status,
+    needsHrReview,
+    hrReviewReason,
+  } = calculateShiftAttendance(
     session.check_in_time,
     checkOutTime,
-    shift
+    shift,
+    priorWorkedMinutes
   );
 
   const updatedSession = await AttendanceModel.updateSessionCheckOut(sessionId, {
@@ -351,6 +626,8 @@ export const checkOut = asyncHandler(async (req, res) => {
     totalRegularMinutes,
     totalOvertimeMinutes,
     status,
+    needsHrReview,
+    hrReviewReason,
   });
 
   return res.status(200).json(
@@ -361,6 +638,8 @@ export const checkOut = asyncHandler(async (req, res) => {
         totalRegularMinutes: updatedSession.total_regular_minutes,
         totalOvertimeMinutes: updatedSession.total_overtime_minutes,
         status: updatedSession.status,
+        needsHrReview: updatedSession.needs_hr_review,
+        hrReviewReason: updatedSession.hr_review_reason,
       },
       "Check-out recorded successfully"
     )
@@ -373,7 +652,12 @@ export const checkOut = asyncHandler(async (req, res) => {
  * @access  Private (All authenticated employees)
  */
 export const getRecentAttendance = asyncHandler(async (req, res) => {
-  const result = await query(`
+  const isAdminOrHr = ["SUPER_ADMIN", "HR_MANAGER"].includes(req.employee?.role);
+  const queryParams = isAdminOrHr ? [] : [req.employee.employee_code];
+  const whereClause = isAdminOrHr ? "" : "WHERE s.employee_code = $1";
+
+  const result = await query(
+    `
     SELECT 
       s.id,
       s.employee_code,
@@ -392,9 +676,12 @@ export const getRecentAttendance = asyncHandler(async (req, res) => {
     LEFT JOIN employees e ON s.employee_code = e.employee_code
     LEFT JOIN departments d ON e.department_code = d.department_code
     LEFT JOIN shifts sh ON e.shift_id = sh.id
+    ${whereClause}
     ORDER BY s.check_in_time DESC
     LIMIT 50
-  `);
+  `,
+    queryParams
+  );
 
   const formatted = result.rows.map((row) => ({
     id: row.id,
@@ -423,7 +710,16 @@ export const getRecentAttendance = asyncHandler(async (req, res) => {
  * @access  Private (SUPER_ADMIN, HR_MANAGER)
  */
 export const recordManualAttendance = asyncHandler(async (req, res) => {
-  const { employeeCode, date, checkInTime, checkOutTime, status = "PRESENT", source = "WEB" } = req.body;
+  const {
+    employeeCode,
+    date,
+    checkInTime,
+    checkOutTime,
+    status = "PRESENT",
+    source = "WEB",
+    needsHrReview = false,
+    hrReviewReason = null,
+  } = req.body;
 
   if (!employeeCode || !employeeCode.trim()) {
     throw new ApiError(400, "employeeCode is required");
@@ -438,16 +734,34 @@ export const recordManualAttendance = asyncHandler(async (req, res) => {
     throw new ApiError(400, `status must be one of: ${Object.values(ATTENDANCE_STATUS).join(", ")}`);
   }
 
-  const attendanceDate = date || new Date().toISOString().slice(0, 10);
+  const attendanceDate = date || getPlantISODate(new Date());
   const effectiveCheckIn = checkInTime ? new Date(checkInTime) : new Date();
   const effectiveCheckOut = checkOutTime ? new Date(checkOutTime) : null;
+  if (isNaN(effectiveCheckIn.getTime())) {
+    throw new ApiError(400, "Invalid checkInTime timestamp");
+  }
+  if (effectiveCheckOut && isNaN(effectiveCheckOut.getTime())) {
+    throw new ApiError(400, "Invalid checkOutTime timestamp");
+  }
+  if (effectiveCheckOut && effectiveCheckOut < effectiveCheckIn) {
+    throw new ApiError(400, "checkOutTime cannot be earlier than checkInTime");
+  }
 
   let totalRegularMinutes = 0;
   let totalOvertimeMinutes = 0;
+  let finalStatus = status;
+  let finalNeedsReview = Boolean(needsHrReview);
+  let finalReviewReason = hrReviewReason || null;
   if (effectiveCheckOut && effectiveCheckIn) {
-    const elapsedMinutes = Math.max(0, Math.round((effectiveCheckOut.getTime() - effectiveCheckIn.getTime()) / 60000));
-    totalRegularMinutes = Math.min(elapsedMinutes, 480);
-    totalOvertimeMinutes = Math.max(0, elapsedMinutes - 480);
+    const shift = employee.shift_id ? await ShiftModel.findById(employee.shift_id) : null;
+    const calculated = calculateShiftAttendance(effectiveCheckIn, effectiveCheckOut, shift);
+    totalRegularMinutes = calculated.totalRegularMinutes;
+    totalOvertimeMinutes = calculated.totalOvertimeMinutes;
+    if (!req.body.status) {
+      finalStatus = calculated.status;
+      finalNeedsReview = calculated.needsHrReview;
+      finalReviewReason = calculated.hrReviewReason;
+    }
   }
 
   const text = `
@@ -460,26 +774,40 @@ export const recordManualAttendance = asyncHandler(async (req, res) => {
       total_regular_minutes,
       total_overtime_minutes,
       status,
+      needs_hr_review,
+      hr_review_reason,
       created_at,
       updated_at
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), NOW())
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW(), NOW())
     RETURNING *;
   `;
 
-  const result = await query(text, [
-    employee.employee_code,
-    attendanceDate,
-    source,
-    effectiveCheckIn,
-    effectiveCheckOut,
-    totalRegularMinutes,
-    totalOvertimeMinutes,
-    status,
-  ]);
+  try {
+    const result = await query(text, [
+      employee.employee_code,
+      attendanceDate,
+      source,
+      effectiveCheckIn,
+      effectiveCheckOut,
+      totalRegularMinutes,
+      totalOvertimeMinutes,
+      finalStatus,
+      finalNeedsReview,
+      finalReviewReason,
+    ]);
 
-  return res.status(201).json(
-    new ApiResponse(201, result.rows[0], "Attendance recorded successfully")
-  );
+    return res.status(201).json(
+      new ApiResponse(201, result.rows[0], "Attendance recorded successfully")
+    );
+  } catch (error) {
+    if (error?.code === "23505" && String(error?.constraint || "").includes("uq_employee_date")) {
+      throw new ApiError(
+        409,
+        `An attendance session already exists for ${employee.employee_code} on ${attendanceDate}. Edit that record instead.`
+      );
+    }
+    throw error;
+  }
 });
 
 /**
@@ -489,38 +817,108 @@ export const recordManualAttendance = asyncHandler(async (req, res) => {
  */
 export const updateAttendanceSession = asyncHandler(async (req, res) => {
   const { sessionId } = req.params;
-  const { status, checkInTime, checkOutTime, totalRegularMinutes, totalOvertimeMinutes } = req.body;
+  const {
+    status,
+    checkInTime,
+    checkOutTime,
+    totalRegularMinutes,
+    totalOvertimeMinutes,
+    needsHrReview,
+    hrReviewReason,
+    recalculate = false,
+  } = req.body;
 
   if (!sessionId) {
     throw new ApiError(400, "sessionId parameter is required");
   }
+  assertValidUuid(sessionId, "sessionId");
   if (status !== undefined && !Object.values(ATTENDANCE_STATUS).includes(status)) {
     throw new ApiError(400, `status must be one of: ${Object.values(ATTENDANCE_STATUS).join(", ")}`);
+  }
+
+  const existing = await AttendanceModel.findById(sessionId);
+  if (!existing) {
+    throw new ApiError(404, `Attendance session '${sessionId}' not found`);
+  }
+
+  const resolvedCheckIn =
+    checkInTime !== undefined ? new Date(checkInTime) : new Date(existing.check_in_time);
+  const resolvedCheckOut =
+    checkOutTime !== undefined
+      ? checkOutTime
+        ? new Date(checkOutTime)
+        : null
+      : existing.check_out_time
+        ? new Date(existing.check_out_time)
+        : null;
+
+  if (isNaN(resolvedCheckIn.getTime())) {
+    throw new ApiError(400, "Invalid checkInTime timestamp");
+  }
+  if (resolvedCheckOut && isNaN(resolvedCheckOut.getTime())) {
+    throw new ApiError(400, "Invalid checkOutTime timestamp");
+  }
+  if (resolvedCheckOut && resolvedCheckOut < resolvedCheckIn) {
+    throw new ApiError(400, "checkOutTime cannot be earlier than checkInTime");
   }
 
   const updates = [];
   const values = [];
   let paramIdx = 1;
 
-  if (status !== undefined) {
+  let nextStatus = status;
+  let nextRegular = totalRegularMinutes;
+  let nextOvertime = totalOvertimeMinutes;
+  let nextNeedsReview = needsHrReview;
+  let nextReviewReason = hrReviewReason;
+
+  if (recalculate && resolvedCheckOut) {
+    const employee = await EmployeeModel.findByCode(existing.employee_code);
+    const shift = employee?.shift_id ? await ShiftModel.findById(employee.shift_id) : null;
+    const calc = calculateShiftAttendance(resolvedCheckIn, resolvedCheckOut, shift);
+    if (nextStatus === undefined) nextStatus = calc.status;
+    if (nextRegular === undefined) nextRegular = calc.totalRegularMinutes;
+    if (nextOvertime === undefined) nextOvertime = calc.totalOvertimeMinutes;
+    if (nextNeedsReview === undefined) nextNeedsReview = calc.needsHrReview;
+    if (nextReviewReason === undefined) nextReviewReason = calc.hrReviewReason;
+  }
+
+  // If HR explicitly resolved status without keeping needsHrReview=true, clear flag cleanly
+  if (
+    status !== undefined &&
+    status !== "REQUIRES_HR_REVIEW" &&
+    needsHrReview === undefined
+  ) {
+    nextNeedsReview = false;
+  }
+
+  if (nextStatus !== undefined) {
     updates.push(`status = $${paramIdx++}`);
-    values.push(status);
+    values.push(nextStatus);
   }
   if (checkInTime !== undefined) {
     updates.push(`check_in_time = $${paramIdx++}`);
-    values.push(new Date(checkInTime));
+    values.push(resolvedCheckIn);
   }
   if (checkOutTime !== undefined) {
     updates.push(`check_out_time = $${paramIdx++}`);
-    values.push(checkOutTime ? new Date(checkOutTime) : null);
+    values.push(resolvedCheckOut);
   }
-  if (totalRegularMinutes !== undefined) {
+  if (nextRegular !== undefined) {
     updates.push(`total_regular_minutes = $${paramIdx++}`);
-    values.push(Number(totalRegularMinutes));
+    values.push(Math.max(0, Math.round(Number(nextRegular) || 0)));
   }
-  if (totalOvertimeMinutes !== undefined) {
+  if (nextOvertime !== undefined) {
     updates.push(`total_overtime_minutes = $${paramIdx++}`);
-    values.push(Number(totalOvertimeMinutes));
+    values.push(Math.max(0, Math.round(Number(nextOvertime) || 0)));
+  }
+  if (nextNeedsReview !== undefined) {
+    updates.push(`needs_hr_review = $${paramIdx++}`);
+    values.push(Boolean(nextNeedsReview));
+  }
+  if (nextReviewReason !== undefined) {
+    updates.push(`hr_review_reason = $${paramIdx++}`);
+    values.push(nextReviewReason ? String(nextReviewReason).trim() : null);
   }
 
   if (updates.length === 0) {
@@ -538,10 +936,6 @@ export const updateAttendanceSession = asyncHandler(async (req, res) => {
   `;
 
   const result = await query(text, values);
-  if (result.rows.length === 0) {
-    throw new ApiError(404, `Attendance session '${sessionId}' not found`);
-  }
-
   return res.status(200).json(
     new ApiResponse(200, result.rows[0], "Attendance session updated successfully")
   );
@@ -593,6 +987,11 @@ export const getAttendanceRecords = asyncHandler(async (req, res) => {
     endDate,
     departmentCode,
     employeeCode,
+    status,
+    needsHrReview,
+    search,
+    sortBy = "attendanceDate",
+    sortOrder = "desc",
   } = req.query;
   const format = String(req.query.format || "").toLowerCase();
   const acceptsCsv = String(req.headers.accept || "")
@@ -610,6 +1009,24 @@ export const getAttendanceRecords = asyncHandler(async (req, res) => {
     throw new ApiError(400, "startDate must be on or before endDate");
   }
 
+  const normalizedStatus = status ? String(status).trim().toUpperCase() : "";
+  if (
+    normalizedStatus &&
+    normalizedStatus !== "ALL" &&
+    !Object.values(ATTENDANCE_STATUS).includes(normalizedStatus)
+  ) {
+    throw new ApiError(400, `status must be one of: ${Object.values(ATTENDANCE_STATUS).join(", ")}`);
+  }
+
+  const isAdminOrHr = ["SUPER_ADMIN", "HR_MANAGER"].includes(req.employee?.role);
+  if (!isAdminOrHr && employeeCode && String(employeeCode).trim() !== req.employee.employee_code) {
+    throw new ApiError(403, "You can only view your own attendance records");
+  }
+
+  await AttendanceModel.closeStaleWebSessions({
+    employeeCode: isAdminOrHr ? null : req.employee.employee_code,
+  });
+
   const filters = [];
   const values = [];
   const addFilter = (sql, value) => {
@@ -619,13 +1036,56 @@ export const getAttendanceRecords = asyncHandler(async (req, res) => {
 
   if (startDate) addFilter("s.attendance_date >= ?::date", startDate);
   if (endDate) addFilter("s.attendance_date <= ?::date", endDate);
-  if (departmentCode) addFilter("e.department_code = ?", String(departmentCode).trim());
-  if (employeeCode) addFilter("s.employee_code = ?", String(employeeCode).trim());
+  if (normalizedStatus && normalizedStatus !== "ALL") {
+    addFilter("s.status = ?", normalizedStatus);
+  }
+  if (needsHrReview === "true" || needsHrReview === true) {
+    filters.push("(s.needs_hr_review = TRUE OR s.status = 'REQUIRES_HR_REVIEW')");
+  } else if (needsHrReview === "false" || needsHrReview === false) {
+    filters.push("s.needs_hr_review = FALSE");
+  }
+
+  if (isAdminOrHr) {
+    if (departmentCode) addFilter("e.department_code = ?", String(departmentCode).trim());
+    if (employeeCode) addFilter("s.employee_code = ?", String(employeeCode).trim());
+    if (search && String(search).trim()) {
+      const escaped = String(search).trim().replace(/[\\%_]/g, "\\$&");
+      const term = `%${escaped}%`;
+      values.push(term);
+      const idx = `$${values.length}`;
+      filters.push(
+        `(s.employee_code ILIKE ${idx} ESCAPE '\\' OR e.first_name ILIKE ${idx} ESCAPE '\\' OR e.last_name ILIKE ${idx} ESCAPE '\\' OR CONCAT(e.first_name, ' ', e.last_name) ILIKE ${idx} ESCAPE '\\' OR COALESCE(e.department_code, '') ILIKE ${idx} ESCAPE '\\')`
+      );
+    }
+  } else {
+    addFilter("s.employee_code = ?", req.employee.employee_code);
+  }
+
+  const sortColumnMap = {
+    attendanceDate: "s.attendance_date",
+    employeeName: "e.first_name",
+    employeeCode: "s.employee_code",
+    departmentCode: "e.department_code",
+    checkInTime: "s.check_in_time",
+    checkOutTime: "s.check_out_time",
+    totalRegularMinutes: "s.total_regular_minutes",
+    totalOvertimeMinutes: "s.total_overtime_minutes",
+    status: "s.status",
+    source: "s.source",
+    needsHrReview: "s.needs_hr_review",
+  };
+  const sortExpr = sortColumnMap[sortBy] || "s.attendance_date";
+  const sortDir = String(sortOrder).toLowerCase() === "asc" ? "ASC" : "DESC";
+  const orderByClause =
+    sortExpr === "s.attendance_date"
+      ? `ORDER BY s.attendance_date ${sortDir}, s.check_in_time ${sortDir}`
+      : `ORDER BY ${sortExpr} ${sortDir} NULLS LAST, s.attendance_date DESC, s.check_in_time DESC`;
 
   const fromClause = `
     FROM attendance_sessions s
     JOIN employees e ON e.employee_code = s.employee_code
     LEFT JOIN departments d ON d.department_code = e.department_code
+    LEFT JOIN shifts sh ON sh.id = e.shift_id
   `;
   const whereClause = filters.length ? `WHERE ${filters.join(" AND ")}` : "";
   const selectClause = `
@@ -634,15 +1094,22 @@ export const getAttendanceRecords = asyncHandler(async (req, res) => {
            e.first_name AS "firstName",
            e.last_name AS "lastName",
            e.department_code AS "departmentCode",
+           d.name AS "departmentName",
+           sh.shift_name AS "shiftName",
+           sh.scheduled_duration_minutes AS "scheduledDurationMinutes",
            TO_CHAR(s.attendance_date, 'YYYY-MM-DD') AS "attendanceDate",
+           s.source,
            s.check_in_time AS "checkInTime",
            s.check_out_time AS "checkOutTime",
            s.total_regular_minutes AS "totalRegularMinutes",
            s.total_overtime_minutes AS "totalOvertimeMinutes",
-           s.status
+           s.status,
+           s.needs_hr_review AS "needsHrReview",
+           s.hr_review_reason AS "hrReviewReason",
+           s.resume_count AS "resumeCount"
     ${fromClause}
     ${whereClause}
-    ORDER BY s.attendance_date DESC, s.check_in_time DESC
+    ${orderByClause}
   `;
 
   if (wantsCsv) {
@@ -653,12 +1120,17 @@ export const getAttendanceRecords = asyncHandler(async (req, res) => {
       "firstName",
       "lastName",
       "departmentCode",
+      "shiftName",
       "attendanceDate",
+      "source",
       "checkInTime",
       "checkOutTime",
       "totalRegularMinutes",
       "totalOvertimeMinutes",
       "status",
+      "needsHrReview",
+      "hrReviewReason",
+      "resumeCount",
     ];
     const csvRows = [
       headers.join(","),
@@ -674,10 +1146,16 @@ export const getAttendanceRecords = asyncHandler(async (req, res) => {
 
   const page = parsePositiveInteger(req.query.page, "page", 1);
   const limit = Math.min(parsePositiveInteger(req.query.limit, "limit", 50), 100);
-  const countResult = await query(
-    `SELECT COUNT(*)::int AS "totalRecords" ${fromClause} ${whereClause}`,
-    values
-  );
+  const [countResult, reviewCountResult] = await Promise.all([
+    query(`SELECT COUNT(*)::int AS "totalRecords" ${fromClause} ${whereClause}`, values),
+    isAdminOrHr
+      ? query(
+          `SELECT COUNT(*)::int AS "flaggedCount"
+           FROM attendance_sessions s
+           WHERE s.needs_hr_review = TRUE OR s.status = 'REQUIRES_HR_REVIEW'`
+        )
+      : Promise.resolve({ rows: [{ flaggedCount: 0 }] }),
+  ]);
   const totalRecords = countResult.rows[0].totalRecords;
   const totalPages = Math.ceil(totalRecords / limit);
   const paginatedValues = [...values, limit, (page - 1) * limit];
@@ -692,6 +1170,7 @@ export const getAttendanceRecords = asyncHandler(async (req, res) => {
       dataResult.rows,
       "Attendance records retrieved successfully",
       {
+        flaggedCount: reviewCountResult.rows[0]?.flaggedCount || 0,
         pagination: {
           totalRecords,
           currentPage: page,
@@ -703,11 +1182,21 @@ export const getAttendanceRecords = asyncHandler(async (req, res) => {
 });
 
 export const getEmployeeLeaves = asyncHandler(async (req, res) => {
-  const { startDate, endDate, employeeCode } = req.query;
+  const { startDate, endDate, employeeCode, status } = req.query;
+  const isAdminOrHr = ["SUPER_ADMIN", "HR_MANAGER"].includes(req.employee?.role);
+  if (!isAdminOrHr && employeeCode && String(employeeCode).trim() !== req.employee.employee_code) {
+    throw new ApiError(403, "You can only view your own leave records");
+  }
+
   validateOptionalISODate(startDate, "startDate");
   validateOptionalISODate(endDate, "endDate");
   if (startDate && endDate && startDate > endDate) {
     throw new ApiError(400, "startDate must be on or before endDate");
+  }
+
+  const normalizedStatus = status ? String(status).trim().toUpperCase() : "";
+  if (normalizedStatus && !["PENDING", "APPROVED", "REJECTED"].includes(normalizedStatus)) {
+    throw new ApiError(400, "status must be one of: PENDING, APPROVED, REJECTED");
   }
 
   const filters = [];
@@ -720,14 +1209,33 @@ export const getEmployeeLeaves = asyncHandler(async (req, res) => {
     values.push(endDate);
     filters.push(`l.start_date <= $${values.length}::date`);
   }
-  if (employeeCode) {
-    values.push(employeeCode);
+  if (normalizedStatus) {
+    values.push(normalizedStatus);
+    filters.push(`l.status = $${values.length}::leave_status_enum`);
+  }
+  if (isAdminOrHr) {
+    if (employeeCode) {
+      values.push(String(employeeCode).trim());
+      filters.push(`l.employee_code = $${values.length}`);
+    }
+  } else {
+    values.push(req.employee.employee_code);
     filters.push(`l.employee_code = $${values.length}`);
   }
 
   const fromClause = `
     FROM employee_leaves l
     JOIN employees e ON e.employee_code = l.employee_code
+    LEFT JOIN (
+      SELECT employee_code,
+             COALESCE(SUM(end_date - start_date + 1), 0)::int AS paid_leaves_taken_days,
+             COUNT(*)::int AS paid_leave_requests_count
+      FROM employee_leaves
+      WHERE status = 'APPROVED'
+        AND leave_type::text <> 'UNPAID'
+        AND EXTRACT(YEAR FROM start_date) = EXTRACT(YEAR FROM CURRENT_DATE)
+      GROUP BY employee_code
+    ) plt ON plt.employee_code = l.employee_code
   `;
   const whereClause = filters.length ? `WHERE ${filters.join(" AND ")}` : "";
   const page = parsePositiveInteger(req.query.page, "page", 1);
@@ -748,10 +1256,20 @@ export const getEmployeeLeaves = asyncHandler(async (req, res) => {
             TO_CHAR(l.start_date, 'YYYY-MM-DD') AS "startDate",
             TO_CHAR(l.end_date, 'YYYY-MM-DD') AS "endDate",
             l.leave_type AS "leaveType",
-            l.created_at AS "createdAt"
+            l.status,
+            l.reason,
+            l.reviewed_by AS "reviewedBy",
+            l.review_note AS "reviewNote",
+            l.reviewed_at AS "reviewedAt",
+            l.created_at AS "createdAt",
+            COALESCE(plt.paid_leaves_taken_days, 0)::int AS "paidLeavesTaken",
+            COALESCE(plt.paid_leave_requests_count, 0)::int AS "paidLeaveRequestsCount"
      ${fromClause}
      ${whereClause}
-     ORDER BY l.start_date, e.last_name, e.first_name
+     ORDER BY CASE WHEN l.status = 'PENDING' THEN 0 ELSE 1 END,
+              l.start_date DESC,
+              e.last_name,
+              e.first_name
      LIMIT $${paginatedValues.length - 1} OFFSET $${paginatedValues.length}`,
     paginatedValues
   );
@@ -773,16 +1291,22 @@ export const getEmployeeLeaves = asyncHandler(async (req, res) => {
 });
 
 export const createEmployeeLeave = asyncHandler(async (req, res) => {
-  const employeeCode = typeof req.body.employeeCode === "string"
+  const isAdminOrHr = ["SUPER_ADMIN", "HR_MANAGER"].includes(req.employee?.role);
+  const requestedCode = typeof req.body.employeeCode === "string"
     ? req.body.employeeCode.trim()
     : "";
+  const employeeCode = isAdminOrHr ? requestedCode : (requestedCode || req.employee.employee_code);
   const { startDate, endDate } = req.body;
   const leaveType = typeof req.body.leaveType === "string"
     ? req.body.leaveType.trim().toUpperCase()
     : "";
+  const reason = typeof req.body.reason === "string" ? req.body.reason.trim() : null;
   const validLeaveTypes = ["SICK", "ANNUAL", "CASUAL", "UNPAID"];
 
   if (!employeeCode) throw new ApiError(400, "employeeCode is required");
+  if (!isAdminOrHr && employeeCode !== req.employee.employee_code) {
+    throw new ApiError(403, "You can only request leave for your own account");
+  }
   validateOptionalISODate(startDate, "startDate", true);
   validateOptionalISODate(endDate, "endDate", true);
   if (startDate > endDate) {
@@ -791,6 +1315,13 @@ export const createEmployeeLeave = asyncHandler(async (req, res) => {
   if (!validLeaveTypes.includes(leaveType)) {
     throw new ApiError(400, `leaveType must be one of: ${validLeaveTypes.join(", ")}`);
   }
+
+  // Employees submit PENDING requests for HR review; HR/Admin direct calendar entries default to APPROVED
+  const requestedStatus =
+    isAdminOrHr && req.body.status ? String(req.body.status).trim().toUpperCase() : null;
+  const initialStatus = isAdminOrHr
+    ? (requestedStatus === "PENDING" ? "PENDING" : "APPROVED")
+    : "PENDING";
 
   const client = await getClient();
   try {
@@ -807,6 +1338,7 @@ export const createEmployeeLeave = asyncHandler(async (req, res) => {
       `SELECT id
        FROM employee_leaves
        WHERE employee_code = $1
+         AND status <> 'REJECTED'
          AND start_date <= $3::date
          AND end_date >= $2::date
        LIMIT 1`,
@@ -817,23 +1349,49 @@ export const createEmployeeLeave = asyncHandler(async (req, res) => {
     }
 
     const leaveResult = await client.query(
-      `INSERT INTO employee_leaves (employee_code, start_date, end_date, leave_type)
-       VALUES ($1, $2::date, $3::date, $4::leave_type_enum)
+      `INSERT INTO employee_leaves (
+         employee_code, start_date, end_date, leave_type, status, reason,
+         reviewed_by, reviewed_at
+       )
+       VALUES (
+         $1, $2::date, $3::date, $4::leave_type_enum, $5::leave_status_enum, $6,
+         $7, CASE WHEN $5 = 'APPROVED' THEN NOW() ELSE NULL END
+       )
        RETURNING id,
                  employee_code AS "employeeCode",
                  TO_CHAR(start_date, 'YYYY-MM-DD') AS "startDate",
                  TO_CHAR(end_date, 'YYYY-MM-DD') AS "endDate",
-                 leave_type AS "leaveType"`,
-      [employeeCode, startDate, endDate, leaveType]
+                 leave_type AS "leaveType",
+                 status,
+                 reason,
+                 reviewed_by AS "reviewedBy",
+                 review_note AS "reviewNote",
+                 reviewed_at AS "reviewedAt",
+                 created_at AS "createdAt"`,
+      [
+        employeeCode,
+        startDate,
+        endDate,
+        leaveType,
+        initialStatus,
+        reason,
+        initialStatus === "APPROVED" ? req.employee.employee_code : null,
+      ]
     );
-    const attendanceResult = await client.query(
-      `UPDATE attendance_sessions
-       SET status = 'ON_LEAVE', updated_at = NOW()
-       WHERE employee_code = $1
-         AND attendance_date BETWEEN $2::date AND $3::date
-         AND status = 'ABSENT'`,
-      [employeeCode, startDate, endDate]
-    );
+
+    let attendanceSessionsUpdated = 0;
+    if (initialStatus === "APPROVED") {
+      const attendanceResult = await client.query(
+        `UPDATE attendance_sessions
+         SET status = 'ON_LEAVE', updated_at = NOW()
+         WHERE employee_code = $1
+           AND attendance_date BETWEEN $2::date AND $3::date
+           AND status = 'ABSENT'`,
+        [employeeCode, startDate, endDate]
+      );
+      attendanceSessionsUpdated = attendanceResult.rowCount;
+    }
+
     await client.query("COMMIT");
 
     return res.status(201).json(
@@ -841,9 +1399,11 @@ export const createEmployeeLeave = asyncHandler(async (req, res) => {
         201,
         {
           ...leaveResult.rows[0],
-          attendanceSessionsUpdated: attendanceResult.rowCount,
+          attendanceSessionsUpdated,
         },
-        "Leave recorded successfully"
+        initialStatus === "PENDING"
+          ? "Leave request submitted for HR review"
+          : "Leave recorded successfully"
       )
     );
   } catch (error) {
@@ -859,6 +1419,139 @@ export const createEmployeeLeave = asyncHandler(async (req, res) => {
   } finally {
     client.release();
   }
+});
+
+/**
+ * @route   PATCH /api/v1/attendance/leaves/:leaveId/review
+ * @desc    Accept (APPROVED) or Reject (REJECTED) a pending employee leave request
+ * @access  Private (SUPER_ADMIN, HR_MANAGER)
+ */
+export const reviewEmployeeLeave = asyncHandler(async (req, res) => {
+  const { leaveId } = req.params;
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(leaveId || "")) {
+    throw new ApiError(400, "leaveId must be a valid UUID");
+  }
+
+  const nextStatus = typeof req.body.status === "string"
+    ? req.body.status.trim().toUpperCase()
+    : "";
+  if (!["APPROVED", "REJECTED"].includes(nextStatus)) {
+    throw new ApiError(400, "status must be either 'APPROVED' or 'REJECTED'");
+  }
+  const reviewNote = typeof req.body.reviewNote === "string"
+    ? req.body.reviewNote.trim() || null
+    : null;
+
+  const client = await getClient();
+  try {
+    await client.query("BEGIN");
+    const existingResult = await client.query(
+      `SELECT id, employee_code, TO_CHAR(start_date, 'YYYY-MM-DD') AS start_date,
+              TO_CHAR(end_date, 'YYYY-MM-DD') AS end_date, status
+       FROM employee_leaves
+       WHERE id = $1
+       FOR UPDATE`,
+      [leaveId]
+    );
+    if (existingResult.rowCount === 0) {
+      throw new ApiError(404, "Leave request not found");
+    }
+    const existing = existingResult.rows[0];
+    if (existing.status !== "PENDING") {
+      throw new ApiError(409, `Leave request has already been ${existing.status.toLowerCase()}`);
+    }
+
+    const updatedResult = await client.query(
+      `UPDATE employee_leaves
+       SET status = $1::leave_status_enum,
+           reviewed_by = $2,
+           review_note = $3,
+           reviewed_at = NOW()
+       WHERE id = $4
+       RETURNING id,
+                 employee_code AS "employeeCode",
+                 TO_CHAR(start_date, 'YYYY-MM-DD') AS "startDate",
+                 TO_CHAR(end_date, 'YYYY-MM-DD') AS "endDate",
+                 leave_type AS "leaveType",
+                 status,
+                 reason,
+                 reviewed_by AS "reviewedBy",
+                 review_note AS "reviewNote",
+                 reviewed_at AS "reviewedAt",
+                 created_at AS "createdAt"`,
+      [nextStatus, req.employee.employee_code, reviewNote, leaveId]
+    );
+
+    let attendanceSessionsUpdated = 0;
+    if (nextStatus === "APPROVED") {
+      const attendanceResult = await client.query(
+        `UPDATE attendance_sessions
+         SET status = 'ON_LEAVE', updated_at = NOW()
+         WHERE employee_code = $1
+           AND attendance_date BETWEEN $2::date AND $3::date
+           AND status = 'ABSENT'`,
+        [existing.employee_code, existing.start_date, existing.end_date]
+      );
+      attendanceSessionsUpdated = attendanceResult.rowCount;
+    }
+
+    await client.query("COMMIT");
+
+    return res.status(200).json(
+      new ApiResponse(
+        200,
+        {
+          ...updatedResult.rows[0],
+          attendanceSessionsUpdated,
+        },
+        `Leave request ${nextStatus.toLowerCase()} successfully`
+      )
+    );
+  } catch (error) {
+    try {
+      await client.query("ROLLBACK");
+    } catch (rollbackError) {
+      console.error("Failed to roll back leave review transaction:", rollbackError);
+    }
+    throw error;
+  } finally {
+    client.release();
+  }
+});
+
+/**
+ * @route   DELETE /api/v1/attendance/leaves/:leaveId
+ * @desc    Cancel a pending leave request (Employee own request or HR/Admin)
+ * @access  Private (Owner when PENDING, or SUPER_ADMIN / HR_MANAGER)
+ */
+export const deleteEmployeeLeave = asyncHandler(async (req, res) => {
+  const { leaveId } = req.params;
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(leaveId || "")) {
+    throw new ApiError(400, "leaveId must be a valid UUID");
+  }
+
+  const existing = await query(
+    `SELECT id, employee_code, status FROM employee_leaves WHERE id = $1`,
+    [leaveId]
+  );
+  if (existing.rowCount === 0) {
+    throw new ApiError(404, "Leave request not found");
+  }
+
+  const leave = existing.rows[0];
+  const isAdminOrHr = ["SUPER_ADMIN", "HR_MANAGER"].includes(req.employee?.role);
+  if (!isAdminOrHr && leave.employee_code !== req.employee.employee_code) {
+    throw new ApiError(403, "You can only cancel your own leave requests");
+  }
+  if (!isAdminOrHr && leave.status !== "PENDING") {
+    throw new ApiError(409, "Only pending leave requests can be cancelled");
+  }
+
+  await query(`DELETE FROM employee_leaves WHERE id = $1`, [leaveId]);
+
+  return res.status(200).json(
+    new ApiResponse(200, { id: leaveId }, "Leave request cancelled successfully")
+  );
 });
 
 function validateOptionalISODate(value, label, required = false) {

@@ -5,9 +5,13 @@ import { USER_ROLES } from "../constant.js";
 
 const router = Router();
 
-router.use(verifyJWT, authorizeRoles(USER_ROLES.SUPER_ADMIN, USER_ROLES.HR_MANAGER));
+router.use(verifyJWT);
 
 router.get("/holidays", getHolidays);
-router.post("/holidays", createHoliday);
+router.post(
+  "/holidays",
+  authorizeRoles(USER_ROLES.SUPER_ADMIN, USER_ROLES.HR_MANAGER),
+  createHoliday
+);
 
 export default router;

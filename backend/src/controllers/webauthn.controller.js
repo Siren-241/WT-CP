@@ -11,7 +11,11 @@ import { ApiResponse } from "../utils/ApiResponse.js";
 import { getClient, query } from "../db/index.js";
 import { EmployeeModel } from "../models/employee.model.js";
 import { ShiftModel } from "../models/shift.model.js";
-import { calculateShiftAttendance, truncateEarlyArrival } from "../utils/attendance.js";
+import {
+  calculateShiftAttendance,
+  getPlantISODate,
+  truncateEarlyArrival,
+} from "../utils/attendance.js";
 
 const CHALLENGE_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -375,7 +379,7 @@ async function recordVerifiedPunch(employeeCode, credentialId, newCounter, chall
 
     const shift = employee.shift_id ? await ShiftModel.findById(employee.shift_id) : null;
     const activeSessionResult = await client.query(
-      `SELECT id, source, check_in_time
+      `SELECT id, source, check_in_time, total_regular_minutes, total_overtime_minutes
        FROM attendance_sessions
        WHERE employee_code = $1
          AND status = 'IN_PROGRESS'
@@ -398,10 +402,20 @@ async function recordVerifiedPunch(employeeCode, credentialId, newCounter, chall
     if (activeSession) {
       action = "CHECK_OUT";
       const checkOutTime = new Date().toISOString();
-      const { totalRegularMinutes, totalOvertimeMinutes, status } = calculateShiftAttendance(
+      const priorWorkedMinutes =
+        (Number(activeSession.total_regular_minutes) || 0) +
+        (Number(activeSession.total_overtime_minutes) || 0);
+      const {
+        totalRegularMinutes,
+        totalOvertimeMinutes,
+        status,
+        needsHrReview,
+        hrReviewReason,
+      } = calculateShiftAttendance(
         activeSession.check_in_time,
         checkOutTime,
-        shift
+        shift,
+        priorWorkedMinutes
       );
       const updatedSession = await client.query(
         `UPDATE attendance_sessions
@@ -409,15 +423,20 @@ async function recordVerifiedPunch(employeeCode, credentialId, newCounter, chall
              total_regular_minutes = $2,
              total_overtime_minutes = $3,
              status = $4,
+             needs_hr_review = $5,
+             hr_review_reason = $6,
              updated_at = NOW()
-         WHERE id = $5 AND check_out_time IS NULL
+         WHERE id = $7 AND check_out_time IS NULL
          RETURNING id, check_in_time, check_out_time, status,
-                   total_regular_minutes, total_overtime_minutes`,
+                   total_regular_minutes, total_overtime_minutes,
+                   needs_hr_review, hr_review_reason`,
         [
           checkOutTime,
           totalRegularMinutes,
           totalOvertimeMinutes,
           status,
+          Boolean(needsHrReview),
+          hrReviewReason || null,
           activeSession.id,
         ]
       );
@@ -428,19 +447,82 @@ async function recordVerifiedPunch(employeeCode, credentialId, newCounter, chall
     } else {
       action = "CHECK_IN";
       const now = new Date();
-      const attendanceDate = now.toISOString().slice(0, 10);
-      const checkInTime = shift?.start_time
-        ? truncateEarlyArrival(now, shift.start_time, attendanceDate)
-        : now;
-      const createdSession = await client.query(
-        `INSERT INTO attendance_sessions (
-           employee_code, attendance_date, source, check_in_time, status, created_at, updated_at
-         ) VALUES ($1, $2, 'HARDWARE', $3, 'IN_PROGRESS', NOW(), NOW())
-         RETURNING id, check_in_time, check_out_time, status,
-                   total_regular_minutes, total_overtime_minutes`,
-        [employeeCode, attendanceDate, checkInTime.toISOString()]
+      const attendanceDate = getPlantISODate(now);
+
+      const leaveResult = await client.query(
+        `SELECT id, leave_type
+         FROM employee_leaves
+         WHERE employee_code = $1
+           AND status = 'APPROVED'
+           AND start_date <= $2::date
+           AND end_date >= $2::date
+         LIMIT 1`,
+        [employeeCode, attendanceDate]
       );
-      session = createdSession.rows[0];
+      if (leaveResult.rows[0]) {
+        throw new ApiError(
+          409,
+          `Check-in blocked: you have an approved ${leaveResult.rows[0].leave_type} leave on ${attendanceDate}.`
+        );
+      }
+
+      const existingTodayResult = await client.query(
+        `SELECT id, status, check_out_time, total_regular_minutes, total_overtime_minutes
+         FROM attendance_sessions
+         WHERE employee_code = $1
+           AND attendance_date = $2::date
+         LIMIT 1
+         FOR UPDATE`,
+        [employeeCode, attendanceDate]
+      );
+      const existingToday = existingTodayResult.rows[0];
+
+      if (existingToday) {
+        if (existingToday.status === "ON_LEAVE") {
+          throw new ApiError(409, `Check-in blocked: employee is ON_LEAVE on ${attendanceDate}.`);
+        }
+        if (existingToday.status === "ABSENT" && existingToday.check_out_time === null) {
+          throw new ApiError(
+            409,
+            `Attendance for ${attendanceDate} is marked ABSENT. Contact HR to reopen.`
+          );
+        }
+
+        const priorWorkedMinutes =
+          (Number(existingToday.total_regular_minutes) || 0) +
+          (Number(existingToday.total_overtime_minutes) || 0);
+        const resumedResult = await client.query(
+          `UPDATE attendance_sessions
+           SET check_in_time = $1,
+               check_out_time = NULL,
+               source = 'HARDWARE',
+               total_regular_minutes = $2,
+               total_overtime_minutes = 0,
+               status = 'IN_PROGRESS',
+               needs_hr_review = FALSE,
+               hr_review_reason = NULL,
+               resume_count = COALESCE(resume_count, 0) + 1,
+               updated_at = NOW()
+           WHERE id = $3
+           RETURNING id, check_in_time, check_out_time, status,
+                     total_regular_minutes, total_overtime_minutes`,
+          [now.toISOString(), priorWorkedMinutes, existingToday.id]
+        );
+        session = resumedResult.rows[0];
+      } else {
+        const checkInTime = shift?.start_time
+          ? truncateEarlyArrival(now, shift.start_time, attendanceDate)
+          : now;
+        const createdSession = await client.query(
+          `INSERT INTO attendance_sessions (
+             employee_code, attendance_date, source, check_in_time, status, created_at, updated_at
+           ) VALUES ($1, $2, 'HARDWARE', $3, 'IN_PROGRESS', NOW(), NOW())
+           RETURNING id, check_in_time, check_out_time, status,
+                     total_regular_minutes, total_overtime_minutes`,
+          [employeeCode, attendanceDate, checkInTime.toISOString()]
+        );
+        session = createdSession.rows[0];
+      }
     }
 
     return {

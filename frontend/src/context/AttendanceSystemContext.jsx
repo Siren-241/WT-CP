@@ -1,9 +1,6 @@
 import { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
 import {
-  FACTORY_DEPARTMENTS,
-  FACTORY_SHIFTS,
   normalizeDepartmentCode,
-  normalizeShiftCode,
   validateShiftTimings,
   getDepartmentName,
   generateDepartmentCode,
@@ -84,6 +81,7 @@ export function AttendanceSystemProvider({ children }) {
   });
   const [hardwareOnline] = useState(true);
   const [geofenceRadius, setGeofenceRadius] = useState(150);
+  const [geofenceCoords, setGeofenceCoords] = useState({ latitude: null, longitude: null });
 
   // ── Sync from Backend on authentication / mount ─────────────
   const syncWithBackend = useCallback(async () => {
@@ -159,9 +157,13 @@ export function AttendanceSystemProvider({ children }) {
         if (s.mobileAttendanceEnabled !== undefined) {
           setMobileKillswitchActive(!s.mobileAttendanceEnabled);
         }
-        if (s.geofenceRadiusMeters !== undefined) {
+        if (s.geofenceRadiusMeters !== undefined && s.geofenceRadiusMeters !== null) {
           setGeofenceRadius(Number(s.geofenceRadiusMeters) || 150);
         }
+        setGeofenceCoords({
+          latitude: s.geofenceLatitude !== null && s.geofenceLatitude !== undefined ? Number(s.geofenceLatitude) : null,
+          longitude: s.geofenceLongitude !== null && s.geofenceLongitude !== undefined ? Number(s.geofenceLongitude) : null,
+        });
       }
 
       if (attRes.status === 'fulfilled' && Array.isArray(attRes.value)) {
@@ -232,6 +234,34 @@ export function AttendanceSystemProvider({ children }) {
     } catch (err) {
       console.warn('Failed to persist mobile killswitch to backend:', err);
     }
+  };
+
+  const updateGeofenceSettings = async ({
+    geofenceLatitude,
+    geofenceLongitude,
+    geofenceRadiusMeters,
+  }) => {
+    const saved = await settingsService.updateSettings({
+      geofenceLatitude,
+      geofenceLongitude,
+      geofenceRadiusMeters,
+    });
+    if (saved?.geofenceRadiusMeters !== undefined && saved?.geofenceRadiusMeters !== null) {
+      setGeofenceRadius(Number(saved.geofenceRadiusMeters));
+    } else if (geofenceRadiusMeters !== undefined) {
+      setGeofenceRadius(Number(geofenceRadiusMeters));
+    }
+    setGeofenceCoords({
+      latitude:
+        saved?.geofenceLatitude !== undefined
+          ? saved.geofenceLatitude
+          : geofenceLatitude,
+      longitude:
+        saved?.geofenceLongitude !== undefined
+          ? saved.geofenceLongitude
+          : geofenceLongitude,
+    });
+    return saved;
   };
 
   const toggleDeptMobileAccess = async (departmentCode) => {
@@ -672,6 +702,8 @@ export function AttendanceSystemProvider({ children }) {
     hardwareOnline,
     geofenceRadius,
     setGeofenceRadius,
+    geofenceCoords,
+    updateGeofenceSettings,
     departments: departmentsWithCounts,
     toggleDeptMobileAccess,
     addDepartment,

@@ -49,7 +49,9 @@ export default function EmployeeCreatePage() {
     if (Object.keys(errs).length) { setErrors(errs); return; }
     setLoading(true);
     try {
-      await employeeService.createEmployee(form);
+      const safePayload = { ...form };
+      delete safePayload.role;
+      await employeeService.createEmployee({ ...safePayload, role: 'EMPLOYEE' });
       notify.success('Employee added successfully!');
       navigate(ROUTES.HR.EMPLOYEES);
     } catch (err) {
@@ -76,7 +78,7 @@ export default function EmployeeCreatePage() {
               <FormInput id="emp-name"  label="Full Name"  placeholder="Jane Doe" value={form.name}  onChange={set('name')}  error={errors.name}  required />
               <FormInput id="emp-email" label="Email"      type="email" placeholder="jane@company.com" value={form.email} onChange={set('email')} error={errors.email} required />
               <FormInput id="emp-phone" label="Phone"      type="tel" placeholder="+1 555 000 0000" value={form.phone} onChange={set('phone')} />
-              <FormInput id="emp-role"  label="Job Title"  placeholder="Software Engineer" value={form.role}  onChange={set('role')} />
+              <FormInput id="emp-role"  label="Account Role" value="EMPLOYEE" disabled />
               <FormSelect id="emp-dept" label="Department" options={DEPT_OPTIONS} placeholder="Select department" value={form.department} onChange={set('department')} error={errors.department} required />
               <FormSelect id="emp-status" label="Status"   options={STATUS_OPTIONS} value={form.status} onChange={set('status')} />
               <FormInput id="emp-join"  label="Join Date"  type="date" value={form.joinDate} onChange={set('joinDate')} />

@@ -8,7 +8,6 @@ import {
 } from '@phosphor-icons/react';
 import { useAuth } from '@auth/useAuth';
 import { ENV } from '@config/env';
-import { HR_PORTAL_ROLES } from '@config/roles';
 import { useToast } from '@context/toastState';
 import employeeService from '@api/employeeService';
 import { formatTime } from '@utils/formatters';
@@ -342,32 +341,10 @@ export default function ProfilePage() {
             </div>
 
             <Banner tone="info" title="Windows Hello & Factory Kiosk">
-              {HR_PORTAL_ROLES.includes(profile?.role || user?.role)
-                ? 'This portal records your personal attendance, leaves, and payslip. All HR approvals, employee management, and shift administration must be done in the HR Portal.'
-                : 'If your passkey or biometric template is not enrolled yet, visit HR Passkey Enrollment on the plant HR workstation or use the Factory Kiosk Terminal once enrolled.'}
+              This portal manages your personal check-in, past attendance, leave requests, and salary summary. If your factory terminal passkey is not enrolled yet, contact your HR administrator at the plant workstation.
             </Banner>
 
             <div className="security-links">
-              {HR_PORTAL_ROLES.includes(profile?.role || user?.role) && (
-                <a
-                  href={ENV.HR_PORTAL_URL}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="ui-btn ui-btn--secondary ui-btn--sm"
-                >
-                  <ArrowSquareOut size={15} aria-hidden="true" />
-                  Open HR Management Portal
-                </a>
-              )}
-              <a
-                href={`${ENV.HR_PORTAL_URL}/hr/passkeys`}
-                target="_blank"
-                rel="noreferrer"
-                className="ui-btn ui-btn--secondary ui-btn--sm"
-              >
-                <ArrowSquareOut size={15} aria-hidden="true" />
-                HR Passkey Enrollment
-              </a>
               <a
                 href={`${ENV.HR_PORTAL_URL}/attendance/terminal`}
                 target="_blank"

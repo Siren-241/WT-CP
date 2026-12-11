@@ -57,16 +57,15 @@ const router = createBrowserRouter([
   { path: ROUTES.UNAUTHORIZED, element: <UnauthorizedPage /> },
   { path: ROUTES.NOT_FOUND,    element: <NotFoundPage /> },
 
-  // ── Protected routes (must be authenticated) ─────────
+  // ── Protected routes (must be authenticated & authorized for HR/Admin Portal) ──
   {
     element: <ProtectedRoute />,
     children: [
-      { path: ROUTES.DASHBOARD, element: <DashboardPage /> },
-
-      // ── HR Module ──────────────────────────────────────
+      // ── HR Module + Shared Portal Dashboard ───────────
       {
         element: <RoleGuard allowedRoles={HR_ROLES} />,
         children: [
+          { path: ROUTES.DASHBOARD, element: <DashboardPage /> },
           {
             path: ROUTES.HR.ROOT,
             element: <HRLayout />,
@@ -91,9 +90,9 @@ const router = createBrowserRouter([
         ],
       },
 
-      // ── Admin Module ───────────────────────────────────
+      // ── Admin Module (SUPER_ADMIN only) ─────────────────
       {
-        element: <RoleGuard allowedRoles={HR_ROLES} />,
+        element: <RoleGuard allowedRoles={ADMIN_ROLES} />,
         children: [
           {
             path: ROUTES.ADMIN.ROOT,
@@ -101,13 +100,8 @@ const router = createBrowserRouter([
             children: [
               { index: true, element: <Navigate to={ROUTES.ADMIN.SYSTEM_SETTINGS} replace /> },
               { path: ROUTES.ADMIN.SYSTEM_SETTINGS, element: <SystemSettingsPage /> },
-              {
-                element: <RoleGuard allowedRoles={ADMIN_ROLES} />,
-                children: [
-                  { path: ROUTES.ADMIN.USER_MANAGEMENT, element: <UserManagementPage /> },
-                  { path: ROUTES.ADMIN.AUDIT_LOGS, element: <AuditLogPage /> },
-                ],
-              },
+              { path: ROUTES.ADMIN.USER_MANAGEMENT, element: <UserManagementPage /> },
+              { path: ROUTES.ADMIN.AUDIT_LOGS, element: <AuditLogPage /> },
             ],
           },
         ],

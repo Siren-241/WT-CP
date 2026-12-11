@@ -1,7 +1,6 @@
 import { useNavigate } from 'react-router-dom';
-import { ShieldWarning, SignOut, ArrowSquareOut } from '@phosphor-icons/react';
+import { ShieldWarning, SignOut } from '@phosphor-icons/react';
 import { useAuth } from '@auth/useAuth';
-import { ENV } from '@config/env';
 import { ROUTES } from '@router/routes';
 import Button from '@components/Button';
 import './AuthPages.css';
@@ -28,14 +27,6 @@ export default function UnauthorizedPage() {
         </p>
 
         <div className="auth-status-card__actions">
-          <a
-            href={ENV.HR_PORTAL_URL}
-            className="ui-btn ui-btn--primary"
-            rel="noreferrer"
-          >
-            <ArrowSquareOut size={18} aria-hidden="true" />
-            Open HR &amp; Admin Portal
-          </a>
           <Button variant="secondary" onClick={handleSignOut}>
             <SignOut size={18} aria-hidden="true" />
             Switch Account

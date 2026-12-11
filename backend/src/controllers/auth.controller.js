@@ -35,7 +35,6 @@ export const registerUser = asyncHandler(async (req, res) => {
     lastName,
     email,
     phone,
-    role = "EMPLOYEE",
     departmentCode,
     shiftId,
     baseSalary = 0.0,
@@ -103,14 +102,14 @@ export const registerUser = asyncHandler(async (req, res) => {
     }
   }
 
-  // Create new employee
+  // Create new employee — public registration ALWAYS enforces EMPLOYEE role
   const createdEmployee = await EmployeeModel.create({
     employeeCode: employeeCode.trim(),
     firstName: firstName.trim(),
     lastName: lastName.trim(),
     email: email?.trim() || null,
     phone: phone?.trim() || null,
-    role,
+    role: "EMPLOYEE",
     departmentCode: finalDepartmentCode,
     shiftId: finalShiftId,
     baseSalary,

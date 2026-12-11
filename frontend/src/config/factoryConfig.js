@@ -112,9 +112,12 @@ export const SHIFT_OPTIONS = [
  * 'HR', 'IT', or 'FACTORY'
  */
 export function normalizeDepartmentCode(deptInput) {
-  if (!deptInput) return 'FACTORY';
+  if (!deptInput) return 'DEFAULT';
   const val = String(deptInput).trim().toUpperCase();
 
+  if (val === 'DEFAULT' || val === 'DEFAULT DEPARTMENT') {
+    return 'DEFAULT';
+  }
   if (val === 'HR' || val.startsWith('HR') || val.includes('HUMAN') || val.includes('HR-ADMIN') || val.includes('HR-SAFE')) {
     return 'HR';
   }
@@ -136,9 +139,9 @@ export function normalizeDepartmentCode(deptInput) {
 }
 
 export function getDepartmentPrefix(departmentInput) {
-  const cleanedName = String(departmentInput || '')
-    .toUpperCase()
-    .replace(/[^A-Z]/g, '');
+  const raw = String(departmentInput || '').trim().toUpperCase();
+  if (raw === 'DEFAULT' || raw === 'DEFAULT DEPARTMENT') return 'DEFAULT';
+  const cleanedName = raw.replace(/[^A-Z]/g, '');
   if (cleanedName.startsWith('HR') || cleanedName.includes('HUMANRESOURCES')) return 'HR';
   if (cleanedName.startsWith('IT') || cleanedName.includes('INFORMATIONTECHNOLOGY')) return 'IT';
   if (cleanedName.startsWith('FA') || cleanedName.includes('FACTORY')) return 'FA';
@@ -167,6 +170,7 @@ export function getNextDepartmentEmployeeCode(departmentInput, employees = []) {
  */
 export function getDepartmentName(deptCode) {
   const code = normalizeDepartmentCode(deptCode);
+  if (code === 'DEFAULT') return 'Default department';
   const found = FACTORY_DEPARTMENTS.find((d) => normalizeDepartmentCode(d.department_code) === code);
   return found ? found.name : 'Factory Department';
 }

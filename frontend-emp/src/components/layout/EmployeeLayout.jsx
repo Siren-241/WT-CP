@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  ArrowSquareOut,
   ClockCountdown,
   CalendarCheck,
   CalendarBlank,
@@ -16,8 +15,6 @@ import {
   WifiHigh,
   WifiSlash,
 } from '@phosphor-icons/react';
-import { ENV } from '@config/env';
-import { HR_PORTAL_ROLES } from '@config/roles';
 import { ROUTES } from '@router/routes';
 import { useAuth } from '@auth/useAuth';
 import { useClickOutside } from '@hooks/useClickOutside';
@@ -263,20 +260,6 @@ export default function EmployeeLayout() {
                     <Key size={16} aria-hidden="true" />
                     <span>Change Password</span>
                   </button>
-
-                  {HR_PORTAL_ROLES.includes(user?.role) && (
-                    <a
-                      href={ENV.HR_PORTAL_URL}
-                      target="_blank"
-                      rel="noreferrer"
-                      role="menuitem"
-                      className="user-menu__item"
-                      onClick={() => setMenuOpen(false)}
-                    >
-                      <ArrowSquareOut size={16} aria-hidden="true" />
-                      <span>Open HR Portal</span>
-                    </a>
-                  )}
 
                   <div className="user-menu__divider" />
 

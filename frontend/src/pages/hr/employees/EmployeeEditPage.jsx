@@ -59,7 +59,9 @@ export default function EmployeeEditPage() {
     }
     setLoading(true);
     try {
-      await employeeService.updateEmployee(id, form);
+      const safePayload = { ...form };
+      delete safePayload.role;
+      await employeeService.updateEmployee(id, safePayload);
       notify.success('Employee updated successfully!');
       navigate(buildPath(ROUTES.HR.EMPLOYEE_DETAIL, { id }));
     } catch (err) {
@@ -87,7 +89,7 @@ export default function EmployeeEditPage() {
               <FormInput id="emp-name"   label="Full Name"   value={form.name}       onChange={set('name')}       error={errors.name}  required />
               <FormInput id="emp-email"  label="Email"        type="email" value={form.email}  onChange={set('email')}      error={errors.email} required />
               <FormInput id="emp-phone"  label="Phone"        type="tel"   value={form.phone ?? ''}  onChange={set('phone')} />
-              <FormInput id="emp-role"   label="Job Title"    value={form.role ?? ''}  onChange={set('role')} />
+              <FormInput id="emp-role"   label="Account Role" value={form.role ?? 'EMPLOYEE'} disabled />
               <FormSelect id="emp-dept"  label="Department"   options={DEPT_OPTIONS}   value={form.department ?? ''} onChange={set('department')} />
               <FormSelect id="emp-status" label="Status"      options={STATUS_OPTIONS} value={form.status ?? 'active'} onChange={set('status')} />
             </div>

@@ -27,10 +27,12 @@ const HR_NAV = [
     label: 'System & Killswitch',
     icon: <SlidersHorizontal size={18} />,
     to: ROUTES.ADMIN.SYSTEM_SETTINGS,
+    adminOnly: true,
     children: [
       {
         label: 'System Settings & Mobile Killswitch',
         to: ROUTES.ADMIN.SYSTEM_SETTINGS,
+        adminOnly: true,
       },
       {
         label: 'Security & Role Management',

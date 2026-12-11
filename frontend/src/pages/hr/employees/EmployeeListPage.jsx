@@ -1,10 +1,7 @@
 import { useState, useMemo } from 'react';
 import { useAttendanceSystem } from '@context/AttendanceSystemContext';
 import { useNotification } from '@context/NotificationContext';
-import {
-  getDepartmentPrefix,
-  normalizeDepartmentCode,
-} from '@config/factoryConfig';
+import { getDepartmentPrefix } from '@config/factoryConfig';
 import Modal from '@components/feedback/Modal';
 import ConfirmDialog from '@components/feedback/ConfirmDialog';
 import Badge from '@components/common/Badge';
@@ -79,7 +76,7 @@ export default function EmployeeListPage() {
         (emp.role && emp.role.toLowerCase().includes(q));
 
       const matchesDept = deptFilter
-        ? normalizeDepartmentCode(emp.department_code) === deptFilter
+        ? String(emp.department_code || '').toUpperCase() === String(deptFilter).toUpperCase()
         : true;
       const matchesSalaryType = salaryTypeFilter
         ? isHourlySalary(emp.salary_type) === isHourlySalary(salaryTypeFilter)
@@ -182,7 +179,7 @@ export default function EmployeeListPage() {
       email: employee.email || '',
       phone: employee.phone || '',
       password: '',
-      department_code: normalizeDepartmentCode(employee.department_code),
+      department_code: String(employee.department_code || departments[0]?.department_code || 'DEFAULT').toUpperCase(),
       shift_id: employee.shift_id,
       salary_type: isHourlySalary(employee.salary_type) ? 'Hourly' : 'Monthly',
       base_salary: Number(employee.base_salary) || 0,
@@ -253,7 +250,7 @@ export default function EmployeeListPage() {
               <option value="">All Departments</option>
               {departments.map((d) => (
                 <option key={d.id} value={d.department_code}>
-                  {getDepartmentPrefix(d.department_code)} ({d.name})
+                  {d.department_code} ({d.name})
                 </option>
               ))}
             </select>

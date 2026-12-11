@@ -22,16 +22,17 @@ const STORAGE_KEY = 'factory_attendance_settings';
  * Normalizes an employee record to ensure it belongs to a known department and shift code.
  */
 function normalizeEmployee(emp) {
-  const normDept = normalizeDepartmentCode(emp.department_code || emp.departmentCode || emp.department);
+  const rawDeptCode = String(emp.department_code || emp.departmentCode || '').trim().toUpperCase();
+  const normDept = normalizeDepartmentCode(rawDeptCode || emp.department);
+  const resolvedDeptCode = rawDeptCode || (normDept === 'DEFAULT' ? 'DEFAULT' : `${getDepartmentPrefix(normDept)}001`);
   const rawShift = emp.shift_id ?? emp.shiftId ?? emp.shift ?? null;
   return {
     ...emp,
     id: emp.id || emp.employee_code || emp.employeeCode,
     employee_code: emp.employee_code || emp.employeeCode || emp.id,
-    department_code: /^[A-Z]{2}\d{3}$/.test(String(emp.department_code || ''))
-      ? String(emp.department_code).toUpperCase()
-      : `${getDepartmentPrefix(normDept)}001`,
-    department: emp.department || getDepartmentName(normDept),
+    department_code: resolvedDeptCode,
+    departmentCode: resolvedDeptCode,
+    department: emp.department || emp.departmentName || getDepartmentName(resolvedDeptCode),
     shift_id: rawShift,
     shiftId: rawShift,
     base_salary: Number(emp.base_salary ?? emp.baseSalary ?? 0),
@@ -101,6 +102,7 @@ export function AttendanceSystemProvider({ children }) {
           department_code: d.departmentCode || d.department_code,
           departmentCode: d.departmentCode || d.department_code,
           name: d.name,
+          isDefault: Boolean(d.isDefault || String(d.departmentCode || d.department_code || '').toUpperCase() === 'DEFAULT'),
           allow_mobile_punch: d.isMobileEnabled ?? d.allow_mobile_punch ?? true,
           isMobileEnabled: d.isMobileEnabled ?? d.allow_mobile_punch ?? true,
           description: d.description || `${d.name} Department`,
@@ -189,8 +191,9 @@ export function AttendanceSystemProvider({ children }) {
   // Sync department employee counts
   const departmentsWithCounts = useMemo(() => {
     return departments.map((d) => {
+      const targetCode = String(d.department_code || d.departmentCode || '').toUpperCase();
       const count = employees.filter(
-        (e) => normalizeDepartmentCode(e.department_code) === normalizeDepartmentCode(d.department_code)
+        (e) => String(e.department_code || e.departmentCode || '').toUpperCase() === targetCode
       ).length;
       return { ...d, employeeCount: count };
     });
@@ -462,6 +465,7 @@ export function AttendanceSystemProvider({ children }) {
   };
 
   const updateEmployee = async (id, updated) => {
+    const previousEmployees = employees;
     setEmployees((prev) =>
       prev.map((e) =>
         e.id === id || e.employee_code === id ? normalizeEmployee({ ...e, ...updated }) : e
@@ -474,6 +478,7 @@ export function AttendanceSystemProvider({ children }) {
         lastName: updated.lastName,
         email: updated.email,
         phone: updated.phone,
+        ...(updated.role !== undefined ? { role: updated.role } : {}),
         departmentCode: updated.department_code || updated.departmentCode,
         shiftId: updated.shift_id || updated.shiftId,
         baseSalary: updated.base_salary,
@@ -481,7 +486,9 @@ export function AttendanceSystemProvider({ children }) {
         isActive: updated.status ? updated.status === 'ACTIVE' : updated.isActive,
       });
     } catch (err) {
+      setEmployees(previousEmployees);
       console.warn('Backend updateEmployee note:', err);
+      throw err;
     }
   };
 
@@ -544,15 +551,13 @@ export function AttendanceSystemProvider({ children }) {
   };
 
   const deleteDepartment = async (deptCodeOrId) => {
-    setDepartments((prev) =>
-      prev.filter((d) => d.id !== deptCodeOrId && d.department_code !== deptCodeOrId)
-    );
-
-    try {
-      await departmentService.deleteDepartment(deptCodeOrId);
-    } catch (err) {
-      console.warn('Backend deleteDepartment note:', err);
+    if (String(deptCodeOrId || '').toUpperCase() === 'DEFAULT') {
+      throw new Error('Default department cannot be deleted');
     }
+
+    const res = await departmentService.deleteDepartment(deptCodeOrId);
+    await syncWithBackend();
+    return res;
   };
 
   const addShift = async (shiftData) => {

@@ -11,7 +11,7 @@ import { Building2 } from 'lucide-react';
 import './LoginPage.css';
 
 export default function LoginPage() {
-  const { login }   = useAuth();
+  const { login, logout } = useAuth();
   const { notify }  = useNotification();
   const navigate    = useNavigate();
   const location    = useLocation();
@@ -37,6 +37,18 @@ export default function LoginPage() {
     setErrors({});
     try {
       const loggedInUser = await login(form);
+      const isAuthorizedRole =
+        loggedInUser?.role === ROLES.HR_MANAGER ||
+        loggedInUser?.role === ROLES.SUPER_ADMIN;
+
+      if (!isAuthorizedRole) {
+        await logout();
+        const deniedMsg = 'Access denied: Employee accounts cannot sign in to the HR Dashboard.';
+        setErrors({ form: deniedMsg });
+        notify.error(deniedMsg);
+        return;
+      }
+
       const isSuperAdmin = loggedInUser?.role === ROLES.SUPER_ADMIN;
 
       // Role-based target redirect
@@ -73,6 +85,22 @@ export default function LoginPage() {
         <p className="login-card__subtitle">Sign in to your account to continue</p>
 
         <form className="login-card__form" onSubmit={handleSubmit} noValidate>
+          {errors.form && (
+            <div
+              role="alert"
+              style={{
+                background: 'rgba(244, 63, 94, 0.1)',
+                border: '1px solid rgba(244, 63, 94, 0.35)',
+                color: '#be123c',
+                borderRadius: 'var(--radius-md)',
+                padding: '10px 12px',
+                fontSize: '13px',
+                fontWeight: 500,
+              }}
+            >
+              {errors.form}
+            </div>
+          )}
           <FormInput
             id="email"
             label="Employee Code or Email"

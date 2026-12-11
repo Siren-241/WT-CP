@@ -144,18 +144,16 @@ export const createEmployee = asyncHandler(async (req, res) => {
     }
   }
 
-  // Normalize role to valid user_role_enum
+  // Strictly enforce role creation permissions:
+  // - Only SUPER_ADMIN can assign HR_MANAGER / SUPER_ADMIN / SUPERVISOR roles (via exact enum).
+  // - HR_MANAGER adding an employee (even in an HR department) ALWAYS creates an EMPLOYEE.
   const ALLOWED_ROLES = ["SUPER_ADMIN", "HR_MANAGER", "SUPERVISOR", "EMPLOYEE"];
-  const upperRole = String(role || "EMPLOYEE").toUpperCase();
-  const normalizedRole = ALLOWED_ROLES.includes(upperRole)
-    ? upperRole
-    : upperRole.includes("ADMIN")
-    ? "SUPER_ADMIN"
-    : upperRole.includes("HR")
-    ? "HR_MANAGER"
-    : upperRole.includes("SUPERVISOR")
-    ? "SUPERVISOR"
-    : "EMPLOYEE";
+  const requesterRole = req.employee?.role;
+  const upperRole = String(role || "").trim().toUpperCase();
+  const normalizedRole =
+    requesterRole === "SUPER_ADMIN" && ALLOWED_ROLES.includes(upperRole)
+      ? upperRole
+      : "EMPLOYEE";
 
   // Normalize salaryType to valid salary_type_enum
   const ALLOWED_SALARY_TYPES = ["MONTHLY", "HOURLY"];
@@ -186,6 +184,8 @@ export const createEmployee = asyncHandler(async (req, res) => {
         employeeCode: createdEmployee.employee_code,
         firstName: createdEmployee.first_name,
         lastName: createdEmployee.last_name,
+        role: createdEmployee.role,
+        departmentCode: createdEmployee.department_code,
       },
       "Employee created successfully"
     )
@@ -291,20 +291,22 @@ export const updateEmployee = asyncHandler(async (req, res) => {
     isActive,
   } = req.body;
 
-  // Validate and normalize role if provided
+  const requesterRole = req.employee?.role;
+  if (existing.role === "SUPER_ADMIN" && requesterRole !== "SUPER_ADMIN") {
+    throw new ApiError(403, "Only Super Admin can modify a Super Admin account");
+  }
+
+  // Validate role change strictly: only SUPER_ADMIN can assign/change system roles
   let normalizedRole;
-  if (role !== undefined) {
+  if (role !== undefined && role !== null && String(role).trim() !== "") {
     const ALLOWED_ROLES = ["SUPER_ADMIN", "HR_MANAGER", "SUPERVISOR", "EMPLOYEE"];
-    const upperRole = String(role).toUpperCase();
-    normalizedRole = ALLOWED_ROLES.includes(upperRole)
-      ? upperRole
-      : upperRole.includes("ADMIN")
-      ? "SUPER_ADMIN"
-      : upperRole.includes("HR")
-      ? "HR_MANAGER"
-      : upperRole.includes("SUPERVISOR")
-      ? "SUPERVISOR"
-      : "EMPLOYEE";
+    const upperRole = String(role).trim().toUpperCase();
+    if (ALLOWED_ROLES.includes(upperRole) && upperRole !== existing.role) {
+      if (requesterRole !== "SUPER_ADMIN") {
+        throw new ApiError(403, "Only Super Admin can change user roles");
+      }
+      normalizedRole = upperRole;
+    }
   }
 
   // Validate departmentCode if provided
@@ -440,8 +442,16 @@ export const deleteEmployee = asyncHandler(async (req, res) => {
   }
 
   // Prevent deleting oneself
-  if (req.user?.employee_code === employeeCode) {
+  const requesterCode = req.employee?.employee_code || req.user?.employee_code;
+  if (requesterCode === employeeCode) {
     throw new ApiError(400, "You cannot delete your own account");
+  }
+
+  if (
+    ["SUPER_ADMIN", "HR_MANAGER"].includes(employee.role) &&
+    req.employee?.role !== "SUPER_ADMIN"
+  ) {
+    throw new ApiError(403, "Only Super Admin can delete Admin or HR accounts");
   }
 
   await query("DELETE FROM employees WHERE employee_code = $1", [employeeCode]);

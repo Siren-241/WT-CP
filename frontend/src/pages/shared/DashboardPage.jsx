@@ -47,10 +47,12 @@ const HR_NAV = [
     label: 'System & Killswitch',
     icon: <SlidersHorizontal size={18} />,
     to: ROUTES.ADMIN.SYSTEM_SETTINGS,
+    adminOnly: true,
     children: [
       {
         label: 'System Settings & Mobile Killswitch',
         to: ROUTES.ADMIN.SYSTEM_SETTINGS,
+        adminOnly: true,
       },
       {
         label: 'Security & Role Management',
@@ -228,6 +230,7 @@ export default function DashboardPage() {
     try {
       await addEmployee({
         ...newEmployee,
+        role: 'EMPLOYEE',
         base_salary: parseFloat(newEmployee.base_salary) || 28.50,
         email: `${newEmployee.name.toLowerCase().replace(/\s+/g, '.')}@factory.internal`,
       });
@@ -322,9 +325,11 @@ export default function DashboardPage() {
                 </p>
               </div>
             </div>
-            <button className="btn btn--danger btn--sm" onClick={toggleMobileKillswitch}>
-              Deactivate Killswitch
-            </button>
+            {isSuperAdmin && (
+              <button className="btn btn--danger btn--sm" onClick={toggleMobileKillswitch}>
+                Deactivate Killswitch
+              </button>
+            )}
           </div>
         )}
 
@@ -771,10 +776,10 @@ export default function DashboardPage() {
             <div className="quick-add-form__row">
               <FormInput
                 id="modal-emp-role"
-                label="Plant Role"
-                placeholder="e.g. CNC Machinist"
-                value={newEmployee.role}
-                onChange={(e) => setNewEmployee({ ...newEmployee, role: e.target.value })}
+                label="Account Role"
+                value="Employee (Standard)"
+                readOnly
+                disabled
               />
               <FormSelect
                 id="modal-emp-salary-type"

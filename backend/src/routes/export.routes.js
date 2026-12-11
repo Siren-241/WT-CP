@@ -1,11 +1,13 @@
 import { Router } from "express";
-import { verifyJWT } from "../middlewares/auth.middleware.js";
+import { verifyJWT, authorizeRoles } from "../middlewares/auth.middleware.js";
+import { USER_ROLES } from "../constant.js";
 import { query } from "../db/index.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 
 const router = Router();
 
 router.use(verifyJWT);
+router.use(authorizeRoles(USER_ROLES.SUPER_ADMIN, USER_ROLES.HR_MANAGER));
 
 /**
  * @route   GET /api/v1/export/employees/csv

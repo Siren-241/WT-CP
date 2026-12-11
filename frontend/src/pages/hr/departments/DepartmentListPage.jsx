@@ -6,11 +6,13 @@ import Card from '@components/common/Card';
 import Badge from '@components/common/Badge';
 import Modal from '@components/feedback/Modal';
 import ConfirmDialog from '@components/feedback/ConfirmDialog';
+import { parseApiError } from '@utils/errorHandler';
 import {
   Smartphone,
   Plus,
   Pencil,
   Trash2,
+  Lock,
 } from 'lucide-react';
 import './DepartmentListPage.css';
 
@@ -18,14 +20,10 @@ export default function DepartmentListPage() {
   const { notify } = useNotification();
   const {
     departments,
-    toggleDeptMobileAccess,
     addDepartment,
     updateDepartment,
     deleteDepartment,
   } = useAttendanceSystem();
-
-  // Mobile attendance toggle confirm target
-  const [toggleConfirmTarget, setToggleConfirmTarget] = useState(null); // { code, name, action: 'disable' | 'enable' }
 
   // Delete department confirm target
   const [deleteTarget, setDeleteTarget] = useState(null); // dept object
@@ -42,25 +40,6 @@ export default function DepartmentListPage() {
     if (!form.name.trim()) return '—';
     return generateDepartmentCode(form.name, departments);
   }, [departments, editingDept, form.name, modalMode]);
-
-  const handleRequestToggle = (code, name, isCurrentlyAllowed) => {
-    setToggleConfirmTarget({
-      code,
-      name,
-      action: isCurrentlyAllowed ? 'disable' : 'enable',
-    });
-  };
-
-  const handleConfirmToggle = () => {
-    if (!toggleConfirmTarget) return;
-    toggleDeptMobileAccess(toggleConfirmTarget.code);
-    if (toggleConfirmTarget.action === 'disable') {
-      notify.success('Mobile attendance disabled successfully.');
-    } else {
-      notify.success('Mobile attendance enabled successfully.');
-    }
-    setToggleConfirmTarget(null);
-  };
 
   const handleOpenAdd = () => {
     setModalMode('add');
@@ -113,12 +92,24 @@ export default function DepartmentListPage() {
     handleCloseModal();
   };
 
-  const handleConfirmDelete = () => {
+  const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
-    deleteDepartment(deleteTarget.department_code || deleteTarget.id);
-    notify.info(`Department "${deleteTarget.name}" deleted.`);
-    setDeleteTarget(null);
+    try {
+      const res = await deleteDepartment(deleteTarget.department_code || deleteTarget.id);
+      const movedCount = res?.reassignedEmployees ?? deleteTarget.employeeCount ?? 0;
+      notify.info(
+        movedCount > 0
+          ? `Department "${deleteTarget.name}" deleted and ${movedCount} employee(s) moved to Default department.`
+          : `Department "${deleteTarget.name}" deleted.`
+      );
+      setDeleteTarget(null);
+    } catch (err) {
+      notify.error(parseApiError(err));
+    }
   };
+
+  const isDefaultDepartment = (dept) =>
+    Boolean(dept?.isDefault || String(dept?.department_code || '').toUpperCase() === 'DEFAULT');
 
   return (
     <div className="dept-page animate-fade-in">
@@ -143,14 +134,13 @@ export default function DepartmentListPage() {
                 <th className="dt__th">Department Name</th>
                 <th className="dt__th">Workforce</th>
                 <th className="dt__th">Mobile Attendance</th>
-                <th className="dt__th">Authorization Toggle</th>
                 <th className="dt__th" style={{ textAlign: 'right' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {departments.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="dt__empty">
+                  <td colSpan={5} className="dt__empty">
                     No departments found in the registry. Click &quot;+ Add Department&quot; to create one.
                   </td>
                 </tr>
@@ -183,36 +173,34 @@ export default function DepartmentListPage() {
                         </span>
                       )}
                     </td>
-                    <td className="dt__td">
-                      <button
-                        type="button"
-                        className={`btn btn--sm ${dept.allow_mobile_punch ? 'btn--secondary' : 'btn--primary'}`}
-                        onClick={() => handleRequestToggle(dept.department_code, dept.name, dept.allow_mobile_punch)}
-                        title={dept.allow_mobile_punch ? 'Disable Mobile Access for this Department' : 'Enable Mobile Access for this Department'}
-                      >
-                        {dept.allow_mobile_punch ? 'Disable Mobile' : 'Enable Mobile'}
-                      </button>
-                    </td>
                     <td className="dt__td" style={{ textAlign: 'right' }}>
                       <div className="dept-row-actions">
-                        <button
-                          type="button"
-                          className="btn-icon-action"
-                          title={`Edit ${dept.name}`}
-                          onClick={() => handleOpenEdit(dept)}
-                          aria-label={`Edit ${dept.name}`}
-                        >
-                          <Pencil size={15} />
-                        </button>
-                        <button
-                          type="button"
-                          className="btn-icon-danger"
-                          title={`Delete ${dept.name}`}
-                          onClick={() => setDeleteTarget(dept)}
-                          aria-label={`Delete ${dept.name}`}
-                        >
-                          <Trash2 size={15} />
-                        </button>
+                        {isDefaultDepartment(dept) ? (
+                          <Badge variant="neutral">
+                            <Lock size={12} style={{ marginRight: '4px' }} /> System Default
+                          </Badge>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              className="btn-icon-action"
+                              title={`Edit ${dept.name}`}
+                              onClick={() => handleOpenEdit(dept)}
+                              aria-label={`Edit ${dept.name}`}
+                            >
+                              <Pencil size={15} />
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-icon-danger"
+                              title={`Delete ${dept.name}`}
+                              onClick={() => setDeleteTarget(dept)}
+                              aria-label={`Delete ${dept.name}`}
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -311,27 +299,6 @@ export default function DepartmentListPage() {
         </form>
       </Modal>
 
-      {/* Confirmation Dialog for Mobile Attendance Toggle */}
-      <ConfirmDialog
-        isOpen={Boolean(toggleConfirmTarget)}
-        onClose={() => setToggleConfirmTarget(null)}
-        onConfirm={handleConfirmToggle}
-        title={
-          toggleConfirmTarget?.action === 'disable'
-            ? 'Disable Mobile Attendance?'
-            : 'Enable Mobile Attendance?'
-        }
-        message={
-          toggleConfirmTarget?.action === 'disable'
-            ? 'Are you sure you want to disable mobile attendance for this department? Employees in this department will no longer be able to use mobile-based attendance. They will need to use the available approved attendance method instead.'
-            : 'Are you sure you want to enable mobile attendance for this department? Employees in this department will be authorized to clock in using mobile-based attendance within the approved geofence area.'
-        }
-        confirmLabel={
-          toggleConfirmTarget?.action === 'disable' ? 'Disable Mobile' : 'Enable Mobile'
-        }
-        danger={toggleConfirmTarget?.action === 'disable'}
-      />
-
       {/* Confirmation Dialog for Delete Department */}
       <ConfirmDialog
         isOpen={Boolean(deleteTarget)}
@@ -340,7 +307,7 @@ export default function DepartmentListPage() {
         title="Delete Department?"
         message={
           deleteTarget
-            ? `Are you sure you want to delete "${deleteTarget.name}" (${deleteTarget.department_code})? This will remove the department from the registry.`
+            ? `Are you sure you want to delete "${deleteTarget.name}" (${deleteTarget.department_code})? Any employees assigned to this department will automatically be moved to Default department.`
             : ''
         }
         confirmLabel="Delete Department"

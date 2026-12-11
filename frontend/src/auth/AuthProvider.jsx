@@ -10,6 +10,9 @@ import {
   extractUser,
 } from './tokenUtils';
 import authService from '@api/authService';
+import { ROLES } from '@config/roles';
+
+const ALLOWED_PORTAL_ROLES = new Set([ROLES.HR_MANAGER, ROLES.SUPER_ADMIN]);
 
 /* ── AUTH CONTEXT ────────────────────────────────────────────
    Exported so useAuth.js can consume it.
@@ -30,8 +33,13 @@ export function AuthProvider({ children }) {
       }
 
       if (!isTokenExpired(token)) {
-        // Token still valid — restore session directly
+        // Token still valid — restore session only for HR/Admin roles
         const user = extractUser(token);
+        if (!ALLOWED_PORTAL_ROLES.has(user?.role)) {
+          clearStoredTokens();
+          dispatch({ type: AUTH_ACTIONS.SET_LOADING, payload: false });
+          return;
+        }
         dispatch({ type: AUTH_ACTIONS.LOGIN, payload: { user, accessToken: token } });
         return;
       }
@@ -46,9 +54,14 @@ export function AuthProvider({ children }) {
 
       try {
         const { accessToken, refreshToken: newRefresh } = await authService.refreshToken(refreshToken);
+        const user = extractUser(accessToken);
+        if (!ALLOWED_PORTAL_ROLES.has(user?.role)) {
+          clearStoredTokens();
+          dispatch({ type: AUTH_ACTIONS.SET_LOADING, payload: false });
+          return;
+        }
         setStoredToken(accessToken);
         setStoredRefreshToken(newRefresh);
-        const user = extractUser(accessToken);
         dispatch({ type: AUTH_ACTIONS.LOGIN, payload: { user, accessToken } });
       } catch {
         clearStoredTokens();

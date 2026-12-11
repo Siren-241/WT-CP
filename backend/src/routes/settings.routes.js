@@ -15,7 +15,7 @@ router
   .route("/")
   .get(getSystemSettings)
   .put(
-    authorizeRoles(USER_ROLES.SUPER_ADMIN, USER_ROLES.HR_MANAGER),
+    authorizeRoles(USER_ROLES.SUPER_ADMIN),
     updateSystemSettings
   );
 
